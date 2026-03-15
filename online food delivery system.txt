@@ -1,0 +1,506 @@
+import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
+
+// User Class
+class User {
+    private static AtomicInteger idCounter = new AtomicInteger(1);
+    private String userID;
+    private String username;
+    private String password;
+    private String role;
+
+    public User(String username, String password, String role) {
+        this.userID = String.valueOf(idCounter.getAndIncrement());
+        this.username = username;
+        this.password = password;
+        this.role = role;
+    }
+
+    public String getUserID() { return userID; }
+    public String getUsername() { return username; }
+    public String getPassword() { return password; }
+    public String getRole() { return role; }
+}
+
+// Customer Class
+class Customer extends User {
+    public Customer(String username, String password) {
+        super(username, password, "Customer");
+    }
+}
+
+// RestaurantOwner Class (new class to handle restaurant owners)
+class RestaurantOwner extends User {
+    public RestaurantOwner(String username, String password) {
+        super(username, password, "RestaurantOwner");
+    }
+}
+
+// Restaurant Class
+class Restaurant {
+    private static AtomicInteger restaurantCounter = new AtomicInteger(1);
+    private String restaurantID;
+    private String name;
+    private String location;
+    private String cuisineType;
+    private String contact;
+    private String workingHours;
+    private List<MenuItem> menuItems;
+
+    public Restaurant(String name, String location, String cuisineType, String contact, String workingHours) {
+        this.restaurantID = String.valueOf(restaurantCounter.getAndIncrement());
+        this.name = name;
+        this.location = location;
+        this.cuisineType = cuisineType;
+        this.contact = contact;
+        this.workingHours = workingHours;
+        this.menuItems = new ArrayList<>();
+    }
+
+    public void addMenuItem(MenuItem menuItem) {
+        this.menuItems.add(menuItem);
+    }
+
+    public String getRestaurantID() { return restaurantID; }
+    public String getName() { return name; }
+    public String getLocation() { return location; }
+    public List<MenuItem> getMenuItems() { return menuItems; }
+}
+
+// DeliveryPersonnel Class
+class DeliveryPersonnel extends User {
+    public DeliveryPersonnel(String username, String password) {
+        super(username, password, "Delivery");
+    }
+}
+
+// MenuItem Class
+class MenuItem {
+    private static AtomicInteger menuItemCounter = new AtomicInteger(1);
+    private String itemID;
+    private String restaurantID;
+    private String name;
+    private String description;
+    private double price;
+
+    public MenuItem(String restaurantID, String name, String description, double price) {
+        this.itemID = String.valueOf(menuItemCounter.getAndIncrement());
+        this.restaurantID = restaurantID;
+        this.name = name;
+        this.description = description;
+        this.price = price;
+    }
+
+    public String getItemID() { return itemID; }
+    public String getRestaurantID() { return restaurantID; }
+    public String getName() { return name; }
+    public double getPrice() { return price; }
+}
+
+// Order Class
+class Order {
+    private static AtomicInteger orderCounter = new AtomicInteger(1);
+    private String orderID;
+    private String customerID;
+    private String restaurantID;
+    private String deliveryPersonnelID;
+    private Date orderTime;
+    private String status;
+    private double totalAmount;
+
+    public Order(String customerID, String restaurantID, String deliveryPersonnelID, double totalAmount) {
+        this.orderID = String.valueOf(orderCounter.getAndIncrement());
+        this.customerID = customerID;
+        this.restaurantID = restaurantID;
+        this.deliveryPersonnelID = deliveryPersonnelID;
+        this.orderTime = new Date();
+        this.status = "Pending";
+        this.totalAmount = totalAmount;
+    }
+    public String getOrderID() { return orderID; }
+    public String getCustomerID() { return customerID; }
+    public String getRestaurantID() { return restaurantID; }
+    public String getDeliveryPersonnelID() { return deliveryPersonnelID; }
+    public Date getOrderTime() { return orderTime; }
+    public String getStatus() { return status; }
+    public double getTotalAmount() { return totalAmount; }
+}
+
+// Payment Class
+class Payment {
+    private static AtomicInteger paymentCounter = new AtomicInteger(1);
+    private String paymentID;
+    private String orderID;
+    private double amount;
+    private String method;
+    private String status;
+    private Date timestamp;
+
+    public Payment(String orderID, double amount, String method) {
+        this.paymentID = String.valueOf(paymentCounter.getAndIncrement());
+        this.orderID = orderID;
+        this.amount = amount;
+        this.method = method;
+        this.status = "Pending";
+        this.timestamp = new Date();
+    }
+
+    public String getPaymentID() { return paymentID; }
+    public String getOrderID() { return orderID; }
+    public double getAmount() { return amount; }
+    public String getMethod() { return method; }
+    public String getStatus() { return status; }
+}
+
+// Rating Class
+class Rating {
+    private static AtomicInteger ratingCounter = new AtomicInteger(1);
+    private String ratingID;
+    private String userID;
+    private String targetType;
+    private String targetID;
+    private int score;
+    private Date time;
+
+    public Rating(String userID, String targetType, String targetID, int score) {
+        this.ratingID = String.valueOf(ratingCounter.getAndIncrement());
+        this.userID = userID;
+        this.targetType = targetType;
+        this.targetID = targetID;
+        this.score = score;
+        this.time = new Date();
+    }
+
+    public String getRatingID() { return ratingID; }
+    public String getUserID() { return userID; }
+}
+
+// FoodDeliveryPlatform Class
+class FoodDeliveryPlatform {
+    private List<User> users;
+    private List<Restaurant> restaurants;
+    private List<Order> orders;
+    private User loggedInUser;
+
+    public FoodDeliveryPlatform() {
+        this.users = new ArrayList<>();
+        this.restaurants = new ArrayList<>();
+        this.orders = new ArrayList<>();
+        initializeData();
+    }
+
+    public void initializeData() {
+        // Sample restaurants and items
+        Restaurant restaurant1 = new Restaurant("Sunny Burger", "Hawassa", "Ethiopian", "0911458694", "8AM-12AM");
+        restaurant1.addMenuItem(new MenuItem(restaurant1.getRestaurantID(), "Special Burger", "Unforgettable taste of burger", 5.99));
+        restaurant1.addMenuItem(new MenuItem(restaurant1.getRestaurantID(), "Beef Burger", "The best beef burger in the entire city", 3.45));
+        restaurant1.addMenuItem(new MenuItem(restaurant1.getRestaurantID(), "Chicken Burger", "Try our juicy grilled chicken burger", 4.55));
+        this.restaurants.add(restaurant1);
+
+        Restaurant restaurant2 = new Restaurant("Rome Pizza house", "Hawassa", "Ethiopian", "0911458694", "8AM-10PM");
+        restaurant2.addMenuItem(new MenuItem(restaurant2.getRestaurantID(), "Special Pizza with extra Cheese", "Yummy and Sweet Pizzas with cheese and tomatoes", 4.50));
+        restaurant2.addMenuItem(new MenuItem(restaurant2.getRestaurantID(), "Pepperoni Pizza", "Pizza with spicy pepperoni", 3.25));
+        restaurant2.addMenuItem(new MenuItem(restaurant2.getRestaurantID(), "Veggie Pizza", "Made with fresh garden veggies", 2.80));
+        this.restaurants.add(restaurant2);
+
+        users.add(new Customer("customer1", "pass123"));
+        users.add(new RestaurantOwner("restaurant1", "pass123"));
+        users.add(new DeliveryPersonnel("delivery1", "pass123"));
+    }
+
+    public void registerUser(Scanner scanner) {
+        System.out.print("Enter username: ");
+        String username = scanner.nextLine();
+        System.out.print("Enter password: ");
+        String password = scanner.nextLine();
+        System.out.print("Enter role (Customer/RestaurantOwner/Delivery): ");
+        String role = scanner.nextLine();
+
+        switch (role.toLowerCase()) {
+            case "customer":
+                users.add(new Customer(username, password));
+                break;
+            case "restaurantowner":
+                users.add(new RestaurantOwner(username, password));
+                break;
+            case "delivery":
+                users.add(new DeliveryPersonnel(username, password));
+                break;
+            default:
+                System.out.println("Invalid role.");
+                return;
+        }
+        System.out.println("User registered successfully!");
+    }
+    public boolean loginUser(Scanner scanner) {
+        System.out.print("Enter username: ");
+        String username = scanner.nextLine();
+        System.out.print("Enter password: ");
+        String password = scanner.nextLine();
+
+        for (User user : users) {
+            if (user.getUsername().equals(username) && user.getPassword().equals(password)) {
+                loggedInUser = user;
+                return true;
+            }
+        }
+        System.out.println("Invalid username or password.");
+        return false;
+    }
+
+    public User getLoggedInUser() {
+        return loggedInUser;
+    }
+
+    public List<Restaurant> getRestaurants() {
+        return restaurants;
+    }
+
+    public List<Order> getOrders() {
+        return orders;
+    }
+
+    public void logoutUser() {
+        loggedInUser = null;
+        System.out.println("Logged out successfully.");
+    }
+}
+
+// FoodDeliverySystemDemo Class
+class FoodDeliverySystemDemo {
+    private FoodDeliveryPlatform platform;
+
+    public FoodDeliverySystemDemo() {
+        this.platform = new FoodDeliveryPlatform();
+    }
+
+    public void start() {
+        Scanner scanner = new Scanner(System.in);
+        while (true) {
+            if (platform.getLoggedInUser() == null) {
+                showMainMenu(scanner);
+            } else {
+                showUserMenu(scanner);
+            }
+        }
+    }
+
+    private void showMainMenu(Scanner scanner) {
+        System.out.println("\n--- Main Menu ---");
+        System.out.println("1. Register");
+        System.out.println("2. Login");
+        System.out.println("3. View Restaurants & Menus");
+        System.out.println("0. Exit");
+        int choice = getInput(scanner);
+
+        switch (choice) {
+            case 1:
+                platform.registerUser(scanner);
+                break;
+            case 2:
+                if (platform.loginUser(scanner)) {
+                    System.out.println("Login successful!");
+                }
+                break;
+            case 3:
+                viewRestaurants();
+                break;
+            case 0:
+                System.out.println("Exiting...");
+                System.exit(0);
+                break;
+            default:
+                System.out.println("Invalid choice. Please try again.");
+        }
+    }
+
+    private void showUserMenu(Scanner scanner) {
+        User user = platform.getLoggedInUser();
+        if (user instanceof Customer) {
+            showCustomerMenu(scanner);
+        } else if (user instanceof RestaurantOwner) {
+            showRestaurantMenu(scanner);
+        } else if (user instanceof DeliveryPersonnel) {
+            showDeliveryMenu(scanner);
+        }
+    }
+
+    private void showCustomerMenu(Scanner scanner) {
+        System.out.println("\n--- Customer Menu ---");
+        System.out.println("1. View Restaurants");
+        System.out.println("2. Place Order");
+        System.out.println("3. View My Orders");
+        System.out.println("4. Logout");
+        int choice = getInput(scanner);
+
+        switch (choice) {
+            case 1:
+                viewRestaurants();
+                break;
+            case 2:
+                placeOrder(scanner);
+                break;
+            case 3:
+                // View the logged-in customer's orders
+                System.out.println("\n--- Your Orders ---");
+                String currentCustomerID = platform.getLoggedInUser().getUserID();
+                boolean hasOrders = false;
+
+                for (Order order : platform.getOrders()) {
+                    if (order.getCustomerID().equals(currentCustomerID)) {
+                        System.out.println(
+                                "Order ID: " + order.getOrderID() +
+                                        " | Restaurant ID: " + order.getRestaurantID() +
+                                        " | Total: $" + order.getTotalAmount() +
+                                        " | Status: " + order.getStatus()
+                        );
+                        hasOrders = true;
+                    }
+                }
+
+                if (!hasOrders) {
+                    System.out.println("No orders found.");
+                }
+                break;
+            case 4:
+                platform.logoutUser();
+                break;
+            default:
+                System.out.println("Invalid choice. Please try again.");
+        }
+    }
+
+    private void showRestaurantMenu(Scanner scanner) {
+        System.out.println("\n--- Restaurant Menu ---");
+        System.out.println("1. Add Menu Item");
+        System.out.println("2. View Orders");
+        System.out.println("3. Logout");
+        int choice = getInput(scanner);
+        switch (choice) {
+            case 1:
+                addMenuItem(scanner);
+                break;
+            case 2:
+                System.out.println("View Orders: Not Implemented Yet");
+                break;
+            case 3:
+                platform.logoutUser();
+                break;
+            default:
+                System.out.println("Invalid choice. Please try again.");
+        }
+    }
+
+    private void showDeliveryMenu(Scanner scanner) {
+        System.out.println("\n--- Delivery Menu ---");
+        System.out.println("1. View Assigned Orders");
+        System.out.println("2. Update Delivery Status");
+        System.out.println("3. Logout");
+        int choice = getInput(scanner);
+
+        switch (choice) {
+            case 1:
+                System.out.println("View Assigned Orders: Not Implemented Yet");
+                break;
+            case 2:
+                System.out.println("Update Delivery Status: Not Implemented Yet");
+                break;
+            case 3:
+                platform.logoutUser();
+                break;
+            default:
+                System.out.println("Invalid choice. Please try again.");
+        }
+    }
+
+    private void viewRestaurants() {
+        System.out.println("\n--- Available Restaurants ---");
+        for (Restaurant restaurant : platform.getRestaurants()) {
+            System.out.println(restaurant.getName() + " -- " + restaurant.getLocation());
+            for (MenuItem menuItem : restaurant.getMenuItems()) {
+                System.out.println(" - " + menuItem.getName() + " ($" + menuItem.getPrice() + ")");
+            }
+        }
+    }
+
+    private void placeOrder(Scanner scanner) {
+        System.out.println("\n--- Place an Order ---");
+        User customer = platform.getLoggedInUser();
+        System.out.print("Enter restaurant ID: ");
+        String restaurantID = scanner.nextLine();
+
+        Restaurant restaurant = platform.getRestaurants().stream()
+                .filter(r -> r.getRestaurantID().equals(restaurantID))
+                .findFirst().orElse(null);
+
+        if (restaurant != null) {
+            double totalAmount = 0.0;
+            List<MenuItem> selectedItems = new ArrayList<>();
+
+            while (true) {
+                System.out.print("Enter Menu Item ID to add to order (or '0' to finish): ");
+                String menuItemID = scanner.nextLine();
+
+                if (menuItemID.equals("0")) {
+                    break;
+                }
+
+                MenuItem item = restaurant.getMenuItems().stream()
+                        .filter(m -> m.getItemID().equals(menuItemID))
+                        .findFirst().orElse(null);
+
+                if (item != null) {
+                    selectedItems.add(item);
+                    totalAmount += item.getPrice();
+                    System.out.println(item.getName() + " added to your order. Total: $" + totalAmount);
+                } else {
+                    System.out.println("Invalid Menu Item ID, please try again.");
+                }
+            }
+
+            if (!selectedItems.isEmpty()) {
+                Order order = new Order(customer.getUserID(), restaurant.getRestaurantID(), null, totalAmount);
+                platform.getOrders().add(order);
+                System.out.println("Order placed successfully! Order ID: " + order.getOrderID() + ", Total Amount: $" + totalAmount);
+            }
+        } else {
+            System.out.println("Invalid Restaurant ID.");
+        }
+    }
+
+    private void addMenuItem(Scanner scanner) {
+        User user = platform.getLoggedInUser();
+        if (user instanceof RestaurantOwner) {
+            System.out.print("Enter Menu Item Name: ");
+            String name = scanner.nextLine();
+            System.out.print("Enter Menu Item Description: ");
+            String description = scanner.nextLine();
+            System.out.print("Enter Menu Item Price: ");
+            double price = Double.parseDouble(scanner.nextLine());
+            // Find the restaurant owned by this user
+            Restaurant restaurant = platform.getRestaurants().stream()
+                    .filter(r -> r.getName().equals(user.getUsername())) // Assuming username matches restaurant name
+                    .findFirst().orElse(null);
+
+            if (restaurant != null) {
+                restaurant.addMenuItem(new MenuItem(restaurant.getRestaurantID(), name, description, price));
+                System.out.println("Menu item added successfully!");
+            } else {
+                System.out.println("No restaurant found for this owner.");
+            }
+        }
+    }
+
+    private int getInput(Scanner scanner) {
+        System.out.print("Enter your choice: ");
+        return Integer.parseInt(scanner.nextLine());
+    }
+}
+
+// Main Class
+public class Main {
+    public static void main(String[] args) {
+        FoodDeliverySystemDemo demo = new FoodDeliverySystemDemo();
+        demo.start();
+    }
+}

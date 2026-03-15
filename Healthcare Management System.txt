@@ -1,0 +1,754 @@
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.InputMismatchException;
+import java.util.List;
+import java.util.Map;
+import java.util.Scanner;
+import java.util.UUID;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+
+// --- Data Enums (Same as before) ---
+enum AppointmentStatus { SCHEDULED, COMPLETED, CANCELLED }
+enum PaymentStatus { PENDING, PAID, PARTIALLY_PAID }
+
+// --- Core Entities (Mostly same as before, minor changes if any) ---
+
+class Patient {
+    String patientId;
+    String name;
+    String dateOfBirth;
+    String contactInfo;
+    List<MedicalRecordEntry> medicalHistory;
+    List<Appointment> appointments;
+
+    public Patient(String name, String dateOfBirth, String contactInfo) {
+        this.patientId = "PAT-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        this.name = name;
+        this.dateOfBirth = dateOfBirth;
+        this.contactInfo = contactInfo;
+        this.medicalHistory = new ArrayList<>();
+        this.appointments = new ArrayList<>();
+    }
+
+    public void addMedicalRecordEntry(MedicalRecordEntry entry) {
+        this.medicalHistory.add(entry);
+    }
+
+    public void viewMedicalHistory() {
+        System.out.println("\n--- Medical History for " + name + " (ID: " + patientId + ") ---");
+        if (medicalHistory.isEmpty()) {
+            System.out.println("No medical history found.");
+            return;
+        }
+        for (MedicalRecordEntry entry : medicalHistory) {
+            System.out.println(entry);
+        }
+    }
+
+    public void viewAppointments() {
+        System.out.println("\n--- Appointments for " + name + " (ID: " + patientId + ") ---");
+        if (appointments.isEmpty()) {
+            System.out.println("No appointments found.");
+            return;
+        }
+        for (Appointment appt : appointments) {
+            System.out.println(appt.getSummaryWithProvider());
+        }
+    }
+
+    public void trackHealthData(String dataType, String value, String notes) {
+        MedicalRecordEntry healthDataEntry = new MedicalRecordEntry(
+                LocalDateTime.now(),
+                "Self-Tracked: " + dataType,
+                "Value: " + value,
+                notes,
+                null, // No specific provider for self-tracked data
+                "N/A",
+                "N/A"
+        );
+        addMedicalRecordEntry(healthDataEntry);
+        System.out.println("Health data '" + dataType + "' tracked by " + name);
+    }
+
+    @Override
+    public String toString() {
+        return "Patient [ID=" + patientId + ", Name=" + name + ", DOB=" + dateOfBirth + ", Contact=" + contactInfo + "]";
+    }
+}
+
+class HealthcareProvider {
+    String providerId;
+    String name;
+    String specialty;
+    List<Appointment> scheduledAppointments;
+
+    public HealthcareProvider(String name, String specialty) {
+        this.providerId = "PROV-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        this.name = name;
+        this.specialty = specialty;
+        this.scheduledAppointments = new ArrayList<>();
+    }
+
+    public void viewScheduledAppointments() {
+        System.out.println("\n--- Scheduled Appointments for Dr. " + name + " (" + specialty + ") ID: " + providerId + " ---");
+        if (scheduledAppointments.isEmpty()) {
+            System.out.println("No appointments scheduled.");
+            return;
+        }
+        for (Appointment appt : scheduledAppointments) {
+            System.out.println(appt.getSummaryWithPatient());
+        }
+    }
+
+    public void updatePatientRecord(Patient patient, String diagnosis, String treatment, String notes, String labResultRef, String prescriptionRef) {
+        MedicalRecordEntry entry = new MedicalRecordEntry(
+                LocalDateTime.now(),
+                diagnosis,
+                treatment,
+                notes,
+                this,
+                labResultRef,
+                prescriptionRef
+        );
+        patient.addMedicalRecordEntry(entry);
+    }
+
+    @Override
+    public String toString() {
+        return "Provider [ID=" + providerId + ", Name=" + name + ", Specialty=" + specialty + "]";
+    }
+}
+
+class Appointment {
+    String appointmentId;
+    Patient patient;
+    HealthcareProvider provider;
+    LocalDateTime dateTime;
+    AppointmentStatus status;
+    String reason;
+    String notes;
+    private static final DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+
+    public Appointment(Patient patient, HealthcareProvider provider, LocalDateTime dateTime, String reason) {
+        this.appointmentId = "APP-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        this.patient = patient;
+        this.provider = provider;
+        this.dateTime = dateTime;
+        this.reason = reason;
+        this.status = AppointmentStatus.SCHEDULED;
+        this.notes = "";
+    }
+
+    public Patient getPatient() { return patient; }
+    public HealthcareProvider getProvider() { return provider; }
+    public LocalDateTime getDateTime() { return dateTime; }
+    public AppointmentStatus getStatus() { return status; }
+    public void setStatus(AppointmentStatus status) { this.status = status; }
+    public void addNotes(String notes) { this.notes += notes + "\n"; }
+
+    public String getSummary() {
+        return "Appointment [ID=" + appointmentId + ", DateTime=" + dateTime.format(formatter) +
+                ", Status=" + status + ", Reason=" + reason + "]";
+    }
+    public String getSummaryWithPatient() {
+        return "Appointment [ID=" + appointmentId + ", Patient: " + patient.name + " (ID: " + patient.patientId + ")" +
+                ", DateTime=" + dateTime.format(formatter) + ", Status=" + status + ", Reason=" + reason + "]";
+    }
+    public String getSummaryWithProvider() {
+        return "Appointment [ID=" + appointmentId + ", Provider: Dr. " + provider.name + " (" + provider.specialty + ")" +
+                ", DateTime=" + dateTime.format(formatter) + ", Status=" + status + ", Reason=" + reason + "]";
+    }
+}
+
+class MedicalRecordEntry {
+    String entryId;
+    LocalDateTime date;
+    String diagnosis;
+    String treatment;
+    String notes;
+    HealthcareProvider provider;
+    String labResultReference;
+    String prescriptionReference;
+    private static final DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+    public MedicalRecordEntry(LocalDateTime date, String diagnosis, String treatment, String notes,
+                              HealthcareProvider provider, String labResultReference, String prescriptionReference) {
+        this.entryId = "REC-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        this.date = date;
+        this.diagnosis = diagnosis;
+        this.treatment = treatment;
+        this.notes = notes;
+        this.provider = provider;
+        this.labResultReference = labResultReference;
+        this.prescriptionReference = prescriptionReference;
+    }
+
+    @Override
+    public String toString() {
+        String providerName = (provider != null) ? "Dr. " + provider.name : "N/A (or Self-reported)";
+        return "Entry [ID=" + entryId + ", Date=" + date.format(formatter) +
+                ", Diagnosis='" + diagnosis + "', Treatment='" + treatment +
+                "', Notes='" + notes + "', Provider=" + providerName +
+                ", Lab Ref='" + labResultReference + "', Prescription Ref='" + prescriptionReference + "']";
+    }
+}
+
+class Bill {
+    String billId;
+    Appointment appointment;
+    double amount;
+    PaymentStatus paymentStatus;
+    String insuranceInfo;
+
+    public Bill(Appointment appointment, double amount, String insuranceInfo) {
+        this.billId = "BILL-" + appointment.appointmentId.substring(4); // Use part of appointment ID for easier tracking
+        this.appointment = appointment;
+        this.amount = amount;
+        this.paymentStatus = PaymentStatus.PENDING;
+        this.insuranceInfo = insuranceInfo;
+    }
+
+    public void processPayment(double paymentAmount) {
+        if (paymentAmount <= 0) {
+            System.out.println("Invalid payment amount for bill " + billId);
+            return;
+        }
+        if (this.paymentStatus == PaymentStatus.PAID) {
+            System.out.println("Bill " + billId + " is already paid in full.");
+            return;
+        }
+        if (paymentAmount >= amount) {
+            this.paymentStatus = PaymentStatus.PAID;
+            System.out.println("Bill " + billId + " paid in full. Change: " + String.format("%.2f", paymentAmount - amount));
+            this.amount = 0;
+        } else {
+            this.paymentStatus = PaymentStatus.PARTIALLY_PAID;
+            this.amount -= paymentAmount;
+            System.out.println("Partial payment of " + String.format("%.2f", paymentAmount) + " made for bill " + billId + ". Remaining: " + String.format("%.2f", this.amount));
+        }
+    }
+
+    @Override
+    public String toString() {
+        return "Bill [ID=" + billId + ", AppointmentID=" + appointment.appointmentId +
+                ", Patient=" + appointment.getPatient().name + ", Amount Due=" + String.format("%.2f", amount) + ", Status=" + paymentStatus +
+                ", Insurance='" + insuranceInfo + "']";
+    }
+}
+
+// --- Main System Facade (Mostly same as before) ---
+class HealthcareManagementSystem {
+    private Map<String, Patient> patients;
+    private Map<String, HealthcareProvider> providers;
+    private List<Appointment> allAppointmentsList; // To find any appointment by ID
+    private List<Bill> bills;
+    private static final DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+
+    public HealthcareManagementSystem() {
+        this.patients = new HashMap<>();
+        this.providers = new HashMap<>();
+        this.allAppointmentsList = new ArrayList<>();
+        this.bills = new ArrayList<>();
+    }
+
+    public Patient registerPatient(String name, String dob, String contact) {
+        Patient patient = new Patient(name, dob, contact);
+        patients.put(patient.patientId, patient);
+        System.out.println("Patient registered: " + patient.name + " (ID: " + patient.patientId + ")");
+        return patient;
+    }
+
+    public Patient getPatient(String patientId) {
+        return patients.get(patientId.toUpperCase());
+    }
+
+    public void listAllPatients() {
+        if (patients.isEmpty()) {
+            System.out.println("No patients registered yet.");
+            return;
+        }
+        System.out.println("\n--- Registered Patients ---");
+        patients.values().forEach(System.out::println);
+    }
+
+    public HealthcareProvider registerProvider(String name, String specialty) {
+        HealthcareProvider provider = new HealthcareProvider(name, specialty);
+        providers.put(provider.providerId, provider);
+        System.out.println("Provider registered: Dr. " + provider.name + " (ID: " + provider.providerId + ")");
+        return provider;
+    }
+
+    public HealthcareProvider getProvider(String providerId) {
+        return providers.get(providerId.toUpperCase());
+    }
+
+    public void listAllProviders() {
+        if (providers.isEmpty()) {
+            System.out.println("No providers registered yet.");
+            return;
+        }
+        System.out.println("\n--- Registered Providers ---");
+        providers.values().forEach(System.out::println);
+    }
+
+
+    public Appointment scheduleAppointment(String patientId, String providerId, LocalDateTime dateTime, String reason) {
+        Patient patient = getPatient(patientId);
+        HealthcareProvider provider = getProvider(providerId);
+
+        if (patient == null) {
+            System.out.println("Error: Patient with ID " + patientId + " not found.");
+            return null;
+        }
+        if (provider == null) {
+            System.out.println("Error: Provider with ID " + providerId + " not found.");
+            return null;
+        }
+
+        for (Appointment existingAppt : provider.scheduledAppointments) {
+            if (existingAppt.getDateTime().equals(dateTime) && existingAppt.status == AppointmentStatus.SCHEDULED) {
+                System.out.println("Error: Dr. " + provider.name + " is already booked at " + dateTime.format(formatter));
+                return null;
+            }
+        }
+        // Also check if patient has another appointment at the same time
+        for (Appointment existingAppt : patient.appointments) {
+            if (existingAppt.getDateTime().equals(dateTime) && existingAppt.status == AppointmentStatus.SCHEDULED) {
+                System.out.println("Error: Patient " + patient.name + " already has an appointment at " + dateTime.format(formatter));
+                return null;
+            }
+        }
+
+
+        Appointment appointment = new Appointment(patient, provider, dateTime, reason);
+        allAppointmentsList.add(appointment);
+        patient.appointments.add(appointment);
+        provider.scheduledAppointments.add(appointment);
+
+        System.out.println("Appointment (ID: " + appointment.appointmentId + ") scheduled for " + patient.name +
+                " with Dr. " + provider.name + " on " + dateTime.format(formatter) + " for: " + reason);
+        return appointment;
+    }
+
+    public void completeAppointment(String appointmentId, String diagnosis, String treatment, String notes,
+                                    String labResultRef, String prescriptionRef, double billAmount, String insuranceInfo) {
+        Appointment appointment = findAppointmentById(appointmentId);
+        if (appointment == null) {
+            System.out.println("Error: Appointment with ID " + appointmentId + " not found.");
+            return;
+        }
+        if (appointment.getStatus() != AppointmentStatus.SCHEDULED) {
+            System.out.println("Error: Appointment " + appointmentId + " is not in SCHEDULED state. Current state: " + appointment.getStatus());
+            return;
+        }
+
+        appointment.setStatus(AppointmentStatus.COMPLETED);
+        appointment.addNotes("Diagnosis: " + diagnosis + "\nTreatment: " + treatment + "\nAdditional Notes: " + notes);
+
+        appointment.getProvider().updatePatientRecord(
+                appointment.getPatient(), diagnosis, treatment, notes, labResultRef, prescriptionRef
+        );
+        System.out.println("Patient record updated for " + appointment.getPatient().name + " by Dr. " + appointment.getProvider().name);
+
+        Bill bill = new Bill(appointment, billAmount, insuranceInfo);
+        bills.add(bill);
+        System.out.println("Appointment " + appointmentId + " completed. Bill (ID: " + bill.billId + ") generated.");
+
+        if (labResultRef != null && !labResultRef.isEmpty() && !labResultRef.equalsIgnoreCase("N/A")) {
+            System.out.println("ACTION (Conceptual): Lab result '" + labResultRef + "' associated with record.");
+        }
+        if (prescriptionRef != null && !prescriptionRef.isEmpty() && !prescriptionRef.equalsIgnoreCase("N/A")) {
+            System.out.println("ACTION (Conceptual): Prescription '" + prescriptionRef + "' associated with record.");
+        }
+    }
+
+    public Appointment findAppointmentById(String appointmentId) {
+        for (Appointment appt : allAppointmentsList) {
+            if (appt.appointmentId.equalsIgnoreCase(appointmentId)) {
+                return appt;
+            }
+        }
+        return null;
+    }
+
+    public Bill getBill(String billId) {
+        for (Bill bill : bills) {
+            if (bill.billId.equalsIgnoreCase(billId)) {
+                return bill;
+            }
+        }
+        return null;
+    }
+
+    public void viewAllBills() {
+        System.out.println("\n--- All Bills ---");
+        if (bills.isEmpty()) {
+            System.out.println("No bills found.");
+            return;
+        }
+        for (Bill bill : bills) {
+            System.out.println(bill);
+        }
+    }
+
+    public void viewPendingBills() {
+        System.out.println("\n--- Pending Bills ---");
+        boolean found = false;
+        for (Bill bill : bills) {
+            if (bill.paymentStatus != PaymentStatus.PAID) {
+                System.out.println(bill);
+                found = true;
+            }
+        }
+        if (!found) {
+            System.out.println("No pending bills found.");
+        }
+    }
+
+
+    public String fetchLabResults(String patientId, String orderId) {
+        System.out.println("SIMULATING: Fetching lab results for patient " + patientId + ", order " + orderId);
+        return "LabResult_Ref_Simulated_" + orderId;
+    }
+
+    public String sendPrescription(String patientId, String providerId, String medicationDetails) {
+        System.out.println("SIMULATING: Sending prescription for patient " + patientId + " by provider " + providerId + ": " + medicationDetails);
+        return "Prescription_Ref_Simulated_" + medicationDetails.hashCode();
+    }
+
+    public void ensureDataSecurityAndPrivacy() {
+        System.out.println("\n--- PRIVACY & SECURITY NOTE ---");
+        System.out.println("Data security (e.g., encryption, access controls) and patient privacy (HIPAA compliance) are CRITICAL.");
+        System.out.println("This demo does NOT implement these. A real system requires dedicated, robust security measures.");
+    }
+
+    public void discussScalability() {
+        System.out.println("\n--- SCALABILITY NOTE ---");
+        System.out.println("This in-memory system is not scalable for multiple clinics or large data volumes.");
+        System.out.println("Real systems need database backends (e.g., SQL, NoSQL), distributed architectures, and cloud services for scalability.");
+    }
+}
+
+
+// --- Main Application Class with User Input ---
+public class HealthcareDemoInteractive {
+    private static final Scanner scanner = new Scanner(System.in);
+    private static final HealthcareManagementSystem hms = new HealthcareManagementSystem();
+    private static final DateTimeFormatter dateTimeInputFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+
+    public static void main(String[] args) {
+        System.out.println("Welcome to the Healthcare Management System (Console Demo)");
+        hms.ensureDataSecurityAndPrivacy(); // Display initial warning
+        hms.discussScalability();       // Display initial warning
+
+        boolean running = true;
+        while (running) {
+            printMenu();
+            int choice = -1;
+            try {
+                System.out.print("Enter your choice: ");
+                choice = scanner.nextInt();
+                scanner.nextLine(); // Consume newline
+            } catch (InputMismatchException e) {
+                System.out.println("Invalid input. Please enter a number.");
+                scanner.nextLine(); // Consume the invalid input
+                continue;
+            }
+
+            switch (choice) {
+                case 1: handleRegisterPatient(); break;
+                case 2: handleRegisterProvider(); break;
+                case 3: handleScheduleAppointment(); break;
+                case 4: handleCompleteAppointment(); break;
+                case 5: handleProcessPayment(); break;
+                case 6: handleViewPatientMedicalHistory(); break;
+                case 7: handleViewPatientAppointments(); break;
+                case 8: handleViewProviderScheduledAppointments(); break;
+                case 9: hms.viewAllBills(); break;
+                case 10: handleTrackPatientHealthData(); break;
+                case 11: handleSimulateFetchLabResults(); break;
+                case 12: handleSimulateSendPrescription(); break;
+                case 13: hms.listAllPatients(); break;
+                case 14: hms.listAllProviders(); break;
+                case 0: running = false; System.out.println("Exiting system. Goodbye!"); break;
+                default: System.out.println("Invalid choice. Please try again.");
+            }
+            if (running) {
+                System.out.println("\nPress Enter to continue...");
+                scanner.nextLine();
+            }
+        }
+        scanner.close();
+    }
+
+    private static void printMenu() {
+        System.out.println("\n--- Healthcare Management System Menu ---");
+        System.out.println("1. Register Patient");
+        System.out.println("2. Register Healthcare Provider");
+        System.out.println("3. Schedule Appointment");
+        System.out.println("4. Complete Appointment & Generate Bill");
+        System.out.println("5. Process Payment");
+        System.out.println("6. View Patient Medical History");
+        System.out.println("7. View Patient Appointments");
+        System.out.println("8. View Provider Scheduled Appointments");
+        System.out.println("9. View All Bills");
+        System.out.println("10. (Patient) Track Health Data");
+        System.out.println("11. (Simulate) Fetch Lab Results for Patient");
+        System.out.println("12. (Simulate) Send Prescription for Patient");
+        System.out.println("13. List All Registered Patients");
+        System.out.println("14. List All Registered Providers");
+        System.out.println("0. Exit");
+    }
+
+    private static void handleRegisterPatient() {
+        System.out.println("\n--- Register New Patient ---");
+        System.out.print("Enter patient name: ");
+        String name = scanner.nextLine();
+        System.out.print("Enter patient date of birth (YYYY-MM-DD): ");
+        String dob = scanner.nextLine();
+        System.out.print("Enter patient contact info (e.g., email/phone): ");
+        String contact = scanner.nextLine();
+        hms.registerPatient(name, dob, contact);
+    }
+
+    private static void handleRegisterProvider() {
+        System.out.println("\n--- Register New Healthcare Provider ---");
+        System.out.print("Enter provider name (e.g., Dr. Smith): ");
+        String name = scanner.nextLine();
+        System.out.print("Enter provider specialty (e.g., Cardiology): ");
+        String specialty = scanner.nextLine();
+        hms.registerProvider(name, specialty);
+    }
+
+    private static LocalDateTime getDateTimeInput(String prompt) {
+        LocalDateTime dateTime = null;
+        while (dateTime == null) {
+            System.out.print(prompt + " (YYYY-MM-DD HH:MM): ");
+            String dateTimeStr = scanner.nextLine();
+            try {
+                dateTime = LocalDateTime.parse(dateTimeStr, dateTimeInputFormatter);
+            } catch (DateTimeParseException e) {
+                System.out.println("Invalid date/time format. Please use YYYY-MM-DD HH:MM (e.g., 2023-11-15 14:30)");
+            }
+        }
+        return dateTime;
+    }
+
+    private static void handleScheduleAppointment() {
+        System.out.println("\n--- Schedule New Appointment ---");
+        hms.listAllPatients();
+        System.out.print("Enter Patient ID: ");
+        String patientId = scanner.nextLine();
+        hms.listAllProviders();
+        System.out.print("Enter Provider ID: ");
+        String providerId = scanner.nextLine();
+        LocalDateTime dateTime = getDateTimeInput("Enter appointment date and time");
+        System.out.print("Enter reason for appointment: ");
+        String reason = scanner.nextLine();
+        hms.scheduleAppointment(patientId, providerId, dateTime, reason);
+    }
+
+    private static void handleCompleteAppointment() {
+        System.out.println("\n--- Complete Appointment ---");
+        // Could list scheduled appointments first
+        System.out.print("Enter Appointment ID to complete: ");
+        String appointmentId = scanner.nextLine();
+
+        Appointment appt = hms.findAppointmentById(appointmentId);
+        if (appt == null) {
+            System.out.println("Appointment not found.");
+            return;
+        }
+        if (appt.getStatus() != AppointmentStatus.SCHEDULED) {
+            System.out.println("This appointment is not in a 'SCHEDULED' state. Current status: " + appt.getStatus());
+            return;
+        }
+
+        System.out.print("Enter diagnosis: ");
+        String diagnosis = scanner.nextLine();
+        System.out.print("Enter treatment: ");
+        String treatment = scanner.nextLine();
+        System.out.print("Enter additional notes: ");
+        String notes = scanner.nextLine();
+
+        System.out.print("Is there a lab result reference? (yes/no): ");
+        String labRefChoice = scanner.nextLine();
+        String labResultRef = "N/A";
+        if (labRefChoice.equalsIgnoreCase("yes")) {
+            System.out.print("Enter lab result reference/ID: ");
+            labResultRef = scanner.nextLine();
+        }
+
+        System.out.print("Is there a prescription reference? (yes/no): ");
+        String presRefChoice = scanner.nextLine();
+        String prescriptionRef = "N/A";
+        if (presRefChoice.equalsIgnoreCase("yes")) {
+            System.out.print("Enter prescription reference/ID: ");
+            prescriptionRef = scanner.nextLine();
+        }
+
+        double billAmount = 0;
+        boolean validAmount = false;
+        while(!validAmount) {
+            System.out.print("Enter bill amount for this service: ");
+            try {
+                billAmount = scanner.nextDouble();
+                scanner.nextLine(); // Consume newline
+                if (billAmount < 0) {
+                    System.out.println("Bill amount cannot be negative.");
+                } else {
+                    validAmount = true;
+                }
+            } catch (InputMismatchException e) {
+                System.out.println("Invalid amount. Please enter a number.");
+                scanner.nextLine(); // Consume invalid input
+            }
+        }
+
+        System.out.print("Enter insurance information (or N/A): ");
+        String insuranceInfo = scanner.nextLine();
+
+        hms.completeAppointment(appointmentId, diagnosis, treatment, notes, labResultRef, prescriptionRef, billAmount, insuranceInfo);
+    }
+
+    private static void handleProcessPayment() {
+        System.out.println("\n--- Process Payment ---");
+        hms.viewPendingBills();
+        System.out.print("Enter Bill ID to process payment for: ");
+        String billId = scanner.nextLine();
+        Bill bill = hms.getBill(billId);
+        if (bill == null) {
+            System.out.println("Bill not found.");
+            return;
+        }
+        if (bill.paymentStatus == PaymentStatus.PAID) {
+            System.out.println("This bill is already paid in full.");
+            return;
+        }
+
+        System.out.println("Current amount due for Bill " + billId + ": " + String.format("%.2f", bill.amount));
+        double paymentAmount = 0;
+        boolean validAmount = false;
+        while(!validAmount) {
+            System.out.print("Enter payment amount: ");
+            try {
+                paymentAmount = scanner.nextDouble();
+                scanner.nextLine(); // Consume newline
+                if (paymentAmount <= 0) {
+                    System.out.println("Payment amount must be positive.");
+                } else {
+                    validAmount = true;
+                }
+            } catch (InputMismatchException e) {
+                System.out.println("Invalid amount. Please enter a number.");
+                scanner.nextLine(); // Consume invalid input
+            }
+        }
+        bill.processPayment(paymentAmount);
+    }
+
+    private static void handleViewPatientMedicalHistory() {
+        System.out.println("\n--- View Patient Medical History ---");
+        hms.listAllPatients();
+        System.out.print("Enter Patient ID: ");
+        String patientId = scanner.nextLine();
+        Patient patient = hms.getPatient(patientId);
+        if (patient != null) {
+            patient.viewMedicalHistory();
+        } else {
+            System.out.println("Patient not found.");
+        }
+    }
+
+    private static void handleViewPatientAppointments() {
+        System.out.println("\n--- View Patient Appointments ---");
+        hms.listAllPatients();
+        System.out.print("Enter Patient ID: ");
+        String patientId = scanner.nextLine();
+        Patient patient = hms.getPatient(patientId);
+        if (patient != null) {
+            patient.viewAppointments();
+        } else {
+            System.out.println("Patient not found.");
+        }
+    }
+
+    private static void handleViewProviderScheduledAppointments() {
+        System.out.println("\n--- View Provider Scheduled Appointments ---");
+        hms.listAllProviders();
+        System.out.print("Enter Provider ID: ");
+        String providerId = scanner.nextLine();
+        HealthcareProvider provider = hms.getProvider(providerId);
+        if (provider != null) {
+            provider.viewScheduledAppointments();
+        } else {
+            System.out.println("Provider not found.");
+        }
+    }
+
+    private static void handleTrackPatientHealthData() {
+        System.out.println("\n--- Track Patient Health Data (Self-Reported) ---");
+        hms.listAllPatients();
+        System.out.print("Enter Patient ID to track data for: ");
+        String patientId = scanner.nextLine();
+        Patient patient = hms.getPatient(patientId);
+
+        if (patient == null) {
+            System.out.println("Patient not found.");
+            return;
+        }
+
+        System.out.print("Enter data type (e.g., Blood Pressure, Glucose Level, Weight): ");
+        String dataType = scanner.nextLine();
+        System.out.print("Enter value (e.g., 120/80 mmHg, 95 mg/dL, 70 kg): ");
+        String value = scanner.nextLine();
+        System.out.print("Enter any notes (optional): ");
+        String notes = scanner.nextLine();
+
+        patient.trackHealthData(dataType, value, notes);
+    }
+
+    private static void handleSimulateFetchLabResults() {
+        System.out.println("\n--- Simulate Fetching Lab Results ---");
+        hms.listAllPatients();
+        System.out.print("Enter Patient ID for lab results: ");
+        String patientId = scanner.nextLine();
+        if (hms.getPatient(patientId) == null) {
+            System.out.println("Patient not found.");
+            return;
+        }
+        System.out.print("Enter Lab Order ID/Reference: ");
+        String orderId = scanner.nextLine();
+        String result = hms.fetchLabResults(patientId, orderId);
+        System.out.println("Simulated Result: " + result);
+        // In a real system, you might then ask if the user wants to add this to the patient's record.
+    }
+
+    private static void handleSimulateSendPrescription() {
+        System.out.println("\n--- Simulate Sending Prescription ---");
+        hms.listAllPatients();
+        System.out.print("Enter Patient ID for prescription: ");
+        String patientId = scanner.nextLine();
+        if (hms.getPatient(patientId) == null) {
+            System.out.println("Patient not found.");
+            return;
+        }
+        hms.listAllProviders();
+        System.out.print("Enter Prescribing Provider ID: ");
+        String providerId = scanner.nextLine();
+        if (hms.getProvider(providerId) == null) {
+            System.out.println("Provider not found.");
+            return;
+        }
+        System.out.print("Enter medication details: ");
+        String medicationDetails = scanner.nextLine();
+        String ref = hms.sendPrescription(patientId, providerId, medicationDetails);
+        System.out.println("Simulated Prescription Reference: " + ref);
+        // In a real system, this reference would be stored.
+    }
+}

@@ -1,0 +1,243 @@
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Scanner;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+// ----------- ENUMS -----------
+enum DeviceType { LIGHT, DIMMABLE_LIGHT, THERMOSTAT, SMART_LOCK, MOTION_SENSOR, CONTACT_SENSOR }
+enum DeviceStatus { ON, OFF, LOCKED, UNLOCKED, ARMED, DISARMED, RECORDING, IDLE, DETECTING_MOTION, NO_MOTION_DETECTED, OPEN, CLOSED, ERROR, UNREACHABLE, OKAY }
+enum UserRole { ADMIN, USER, GUEST }
+enum ThermostatMode { HEAT, COOL, AUTO, FAN_ONLY, OFF }
+// REMOVED AUTOMATION-RELATED EVENT TYPES if they were solely for that
+enum EventType { DEVICE_ADDED, DEVICE_REMOVED, DEVICE_STATUS_CHANGED, DEVICE_SETTING_UPDATED, SENSOR_READING, MOTION_DETECTED, CONTACT_OPENED, CONTACT_CLOSED, SECURITY_ARMED, SECURITY_DISARMED, SECURITY_ALARM, USER_LOGIN, USER_LOGOUT, USER_COMMAND, SYSTEM_ALERT }
+
+// ----------- CORE ENTITIES -----------
+class Home {
+    private String homeId; String name; String address; String ownerUserId; List<String> roomIds;
+    public Home(String name, String address, String ownerUserId) { this.homeId = "home-" + UUID.randomUUID().toString().substring(0,4); this.name = name; this.address = address; this.ownerUserId = ownerUserId; this.roomIds = new ArrayList<>(); }
+    public void addRoom(String roomId) { this.roomIds.add(roomId); }
+    public String getHomeId() { return homeId; } public String getName() { return name; } public List<String> getRoomIds() { return roomIds; } public String getOwnerUserId() { return ownerUserId; }
+    @Override public String toString() { return "Home{name='" + name + "', id='" + homeId + "'}"; }
+}
+class Room {
+    private String roomId; String name; String homeId;
+    public Room(String name, String homeId) { this.roomId = "room-" + UUID.randomUUID().toString().substring(0,4); this.name = name; this.homeId = homeId; }
+    public String getRoomId() { return roomId; } public String getName() { return name; } public String getHomeId() { return homeId; }
+    @Override public String toString() { return "Room{name='" + name + "', id='" + roomId + "'}"; }
+}
+class User {
+    private String userId; String username; String passwordHash; String email; UserRole role; UserPreferences preferences;
+    public User(String username, String password, String email, UserRole role) { this.userId = "user-" + UUID.randomUUID().toString().substring(0,4); this.username = username; this.passwordHash = "hashed-" + password; this.email = email; this.role = role; this.preferences = new UserPreferences(); }
+    public String getUserId() { return userId; } public String getUsername() { return username; } public UserRole getRole() { return role; } public UserPreferences getPreferences() { return preferences; }
+    public boolean checkPassword(String password) { return this.passwordHash.equals("hashed-" + password); }
+    @Override public String toString() { return "User{username='" + username + "', role=" + role + ", id=" + userId + "}"; }
+}
+class UserPreferences {
+    String preferredTemperatureUnit = "CELSIUS"; Map<String, Boolean> notificationSettings;
+    public UserPreferences() { this.notificationSettings = new HashMap<>(); notificationSettings.put(EventType.SECURITY_ALARM.name(), true); notificationSettings.put(EventType.SYSTEM_ALERT.name(), true); notificationSettings.put(EventType.MOTION_DETECTED.name(), false); }
+    public boolean wantsNotificationFor(EventType type) { return notificationSettings.getOrDefault(type.name(), false); }
+    public void setNotificationPreference(EventType type, boolean enabled) { notificationSettings.put(type.name(), enabled); }
+}
+
+// ----------- DEVICE MODELING -----------
+abstract class Device {
+    protected String deviceId; String name; DeviceType type; String roomId; DeviceStatus currentStatus; boolean isReachable; LocalDateTime lastHeard; String manufacturer; String model; Map<String, Object> settings;
+    public Device(String name, DeviceType type, String roomId, String manufacturer, String model) { this.deviceId = type.name().toLowerCase().replace("_","") + "-" + UUID.randomUUID().toString().substring(0, 6); this.name = name; this.type = type; this.roomId = roomId; this.manufacturer = manufacturer; this.model = model; this.currentStatus = DeviceStatus.OFF; this.isReachable = true; this.lastHeard = LocalDateTime.now(); this.settings = new HashMap<>(); }
+    public String getDeviceId() { return deviceId; } public String getName() { return name; } public DeviceType getType() { return type; } public String getRoomId() { return roomId; } public void setRoomId(String roomId) { this.roomId = roomId; } public DeviceStatus getCurrentStatus() { return currentStatus; } public boolean isReachable() { return isReachable; }
+    public void setReachable(boolean reachable) { boolean changed = this.isReachable != reachable; this.isReachable = reachable; if (changed && !reachable) { SmartHomeSystem.getInstance().publishEvent(new Event(EventType.SYSTEM_ALERT, deviceId, Map.of("error", "Device unreachable", "deviceName", name))); } }
+    public abstract void turnOn(); public abstract void turnOff(); public abstract Map<String, Object> getDeviceState();
+    public void updateSetting(String key, Object value) { this.settings.put(key, value); SmartHomeSystem.getInstance().publishEvent(new Event(EventType.DEVICE_SETTING_UPDATED, deviceId, Map.of("setting", key, "value", value, "deviceName", name))); }
+    public void updateStatus(DeviceStatus newStatus) { if (this.currentStatus != newStatus || (this.type == DeviceType.MOTION_SENSOR && newStatus == DeviceStatus.DETECTING_MOTION)) { DeviceStatus oldStatus = this.currentStatus; this.currentStatus = newStatus; this.lastHeard = LocalDateTime.now(); SmartHomeSystem.getInstance().publishEvent(new Event(EventType.DEVICE_STATUS_CHANGED, deviceId, Map.of("oldStatus", oldStatus.name(), "newStatus", newStatus.name(), "deviceName", name))); } }
+    @Override public String toString() { return type + "{name='" + name + "', id='" + deviceId + "', status=" + currentStatus + ", room='" + roomId + "'}"; }
+    @Override public boolean equals(Object o) { if (this == o) return true; if (o == null || getClass() != o.getClass()) return false; return deviceId.equals(((Device) o).deviceId); }
+    @Override public int hashCode() { return Objects.hash(deviceId); }
+}
+class LightDevice extends Device {
+    public LightDevice(String name, String roomId, String mfg, String model) { super(name, DeviceType.LIGHT, roomId, mfg, model); }
+    @Override public void turnOn() { if (!isReachable) {System.out.println(name + " unreachable."); return;} updateStatus(DeviceStatus.ON); }
+    @Override public void turnOff() { if (!isReachable) {System.out.println(name + " unreachable."); return;} updateStatus(DeviceStatus.OFF); }
+    @Override public Map<String, Object> getDeviceState() { Map<String, Object> state = new HashMap<>(); state.put("status", currentStatus.name()); state.put("reachable", isReachable); return state; }
+}
+class DimmableLightDevice extends LightDevice {
+    private int brightness;
+    public DimmableLightDevice(String name, String roomId, String mfg, String model) { super(name, roomId, mfg, model); this.type = DeviceType.DIMMABLE_LIGHT; this.brightness = 100; settings.put("brightness", this.brightness); }
+    public void setBrightness(int level) { if (!isReachable) {System.out.println(name + " unreachable."); return;} if (level < 0) level = 0; if (level > 100) level = 100; this.brightness = level; updateSetting("brightness", level); if (level > 0 && currentStatus == DeviceStatus.OFF) turnOn(); else if (level == 0 && currentStatus == DeviceStatus.ON) turnOff(); }
+    public int getBrightness() { return brightness; }
+    @Override public Map<String, Object> getDeviceState() { Map<String, Object> state = super.getDeviceState(); state.put("brightness", brightness); return state; }
+}
+class ThermostatDevice extends Device {
+    private double currentTemp, targetTemp; ThermostatMode mode;
+    public ThermostatDevice(String name, String roomId, String mfg, String model) { super(name, DeviceType.THERMOSTAT, roomId, mfg, model); this.currentTemp = 20.0; this.targetTemp = 22.0; this.mode = ThermostatMode.AUTO; this.currentStatus = DeviceStatus.IDLE; settings.put("targetTemperature", this.targetTemp); settings.put("mode", this.mode.name()); }
+    public void setTargetTemperature(double temp) { if (!isReachable) {System.out.println(name + " unreachable."); return;} this.targetTemp = temp; updateSetting("targetTemperature", temp); evaluateState(); }
+    public void setMode(ThermostatMode mode) { if (!isReachable) {System.out.println(name + " unreachable."); return;} this.mode = mode; updateSetting("mode", mode.name()); evaluateState(); }
+    public void updateCurrentTemperature(double temp) { this.currentTemp = temp; evaluateState(); SmartHomeSystem.getInstance().publishEvent(new Event(EventType.SENSOR_READING, deviceId, Map.of("temperature", temp, "deviceName", name))); }
+    private void evaluateState() { if (!isReachable) return; DeviceStatus newSystemStatus = DeviceStatus.IDLE; if (mode == ThermostatMode.OFF) newSystemStatus = DeviceStatus.OFF; else if (mode == ThermostatMode.HEAT && currentTemp < targetTemp) newSystemStatus = DeviceStatus.ON; else if (mode == ThermostatMode.COOL && currentTemp > targetTemp) newSystemStatus = DeviceStatus.ON; else if (mode == ThermostatMode.FAN_ONLY) newSystemStatus = DeviceStatus.ON; updateStatus(newSystemStatus); }
+    @Override public void turnOn() { if(mode == ThermostatMode.OFF) setMode(ThermostatMode.AUTO); } @Override public void turnOff() { setMode(ThermostatMode.OFF); }
+    @Override public Map<String, Object> getDeviceState() { Map<String, Object> state = new HashMap<>(); state.put("systemStatus", currentStatus.name()); state.put("currentTemperature", currentTemp); state.put("targetTemperature", targetTemp); state.put("mode", mode.name()); state.put("reachable", isReachable); return state; }
+}
+class SmartLockDevice extends Device {
+    public SmartLockDevice(String name, String roomId, String mfg, String model) { super(name, DeviceType.SMART_LOCK, roomId, mfg, model); this.currentStatus = DeviceStatus.LOCKED; }
+    public void lock() { if (!isReachable) {System.out.println(name + " unreachable."); return;} updateStatus(DeviceStatus.LOCKED); } public void unlock() { if (!isReachable) {System.out.println(name + " unreachable."); return;} updateStatus(DeviceStatus.UNLOCKED); }
+    @Override public void turnOn() { unlock(); } @Override public void turnOff() { lock(); }
+    @Override public Map<String, Object> getDeviceState() { Map<String, Object> state = new HashMap<>(); state.put("status", currentStatus.name()); state.put("reachable", isReachable); return state; }
+}
+class MotionSensorDevice extends Device {
+    private boolean motionVal;
+    public MotionSensorDevice(String name, String roomId, String mfg, String model) { super(name, DeviceType.MOTION_SENSOR, roomId, mfg, model); this.motionVal = false; this.currentStatus = DeviceStatus.NO_MOTION_DETECTED; }
+    public void triggerMotion(boolean detected) { if (!isReachable) {System.out.println(name + " unreachable."); return;} this.motionVal = detected; if (detected) { updateStatus(DeviceStatus.DETECTING_MOTION); SmartHomeSystem.getInstance().publishEvent(new Event(EventType.MOTION_DETECTED, deviceId, Map.of("sourceName", name, "detected", true))); } else { updateStatus(DeviceStatus.NO_MOTION_DETECTED); SmartHomeSystem.getInstance().publishEvent(new Event(EventType.DEVICE_STATUS_CHANGED, deviceId, Map.of("status", "NO_MOTION_DETECTED", "sourceName", name, "detected", false))); } }
+    public boolean isCurrentlyDetectingMotion() { return motionVal;}
+    @Override public void turnOn() {} @Override public void turnOff() {}
+    @Override public Map<String, Object> getDeviceState() { Map<String, Object> state = new HashMap<>(); state.put("motionDetectedValue", motionVal); state.put("status", currentStatus.name()); state.put("reachable", isReachable); return state; }
+}
+
+// ----------- EVENTS & NOTIFICATIONS -----------
+class Event {
+    String eventId; EventType type; String sourceId; LocalDateTime timestamp; Map<String, Object> data;
+    public Event(EventType type, String sourceId, Map<String, Object> data) { this.eventId = "event-" + UUID.randomUUID().toString().substring(0,4); this.type = type; this.sourceId = sourceId; this.data = data == null ? new HashMap<>() : data; this.timestamp = LocalDateTime.now(); }
+    public EventType getType() { return type; } public String getSourceId() { return sourceId; } public Map<String, Object> getData() { return data; }
+    public Object getData(String key) { return data.get(key); }
+    @Override public String toString() { return "Event{type=" + type + ",src='" + sourceId + "',data=" + data + ",time=" + timestamp.toLocalTime() +"}"; }
+}
+class Notification {
+    String id; String userId; String message; LocalDateTime time; EventType trigger;
+    public Notification(String userId, String msg, EventType eventType) { this.id = "notify-" + UUID.randomUUID().toString().substring(0,4); this.userId = userId; this.message = msg; this.time = LocalDateTime.now(); this.trigger = eventType; }
+    @Override public String toString() { return "Notification to UID " + userId + ": '" + message + "' (Trigger: " + trigger + ")"; }
+}
+
+// ----------- AUTOMATION (ALL CLASSES REMOVED: TriggerCondition, TimeTriggerCondition, EventTriggerCondition, Action, DeviceControlAction, AutomationRule) -----------
+
+
+// ----------- CENTRAL SYSTEM -----------
+class SmartHomeSystem {
+    private static SmartHomeSystem instance;
+    private Map<String,Home> homes; private Map<String,Room> rooms; private Map<String,User> users; private Map<String,Device> devices;
+    // private List<AutomationRule> automationRules; // REMOVED
+    private List<Event> eventLog; private List<Notification> notificationLog;
+    private SmartHomeSystem(){homes=new HashMap<>();rooms=new HashMap<>();users=new HashMap<>();devices=new HashMap<>();/*automationRules=new ArrayList<>();*/eventLog=new ArrayList<>();notificationLog=new ArrayList<>();} // REMOVED automationRules initialization
+    public static synchronized SmartHomeSystem getInstance(){if(instance==null)instance=new SmartHomeSystem();return instance;}
+    public User registerUser(String u,String p,String e,UserRole r){if(users.values().stream().anyMatch(usr->usr.getUsername().equals(u))){System.out.println("! User "+u+" exists.");return null;}User usr=new User(u,p,e,r);users.put(usr.getUserId(),usr);return usr;}
+    public User loginUser(String u,String p){User usr=users.values().stream().filter(us->us.getUsername().equals(u)).findFirst().orElse(null);if(usr!=null&&usr.checkPassword(p)){publishEvent(new Event(EventType.USER_LOGIN,usr.getUserId(),Map.of("username",u)));return usr;}return null;}
+    public Home addHome(String n,String a,String ownId){User owner = users.get(ownId); if(owner == null){System.out.println("! Owner User ID " + ownId + " not found for new home."); return null;}Home h=new Home(n,a,ownId);homes.put(h.getHomeId(),h);return h;}
+    public Room addRoom(String n,String homeId){Home parentHome = homes.get(homeId); if(parentHome == null){System.out.println("! Home ID " + homeId + " not found for new room."); return null;}Room r=new Room(n,homeId);rooms.put(r.getRoomId(),r);parentHome.addRoom(r.getRoomId());return r;}
+    public Device addDevice(Device d){if(devices.containsKey(d.getDeviceId())){System.out.println("! Device ID "+d.getDeviceId()+" already exists."); return null;} if(!rooms.containsKey(d.getRoomId())){System.out.println("! Room ID "+d.getRoomId()+" for device not found."); return null;}devices.put(d.getDeviceId(),d);publishEvent(new Event(EventType.DEVICE_ADDED,d.getDeviceId(),Map.of("name",d.getName(),"type",d.getType())));return d;}
+    public void removeDevice(String dId,User u){if(u.getRole()!=UserRole.ADMIN){System.out.println("! Permission denied."); return;}Device d=devices.remove(dId);if(d!=null)publishEvent(new Event(EventType.DEVICE_REMOVED,dId,Map.of("name",d.getName())));}
+    // public AutomationRule addAutomationRule(AutomationRule r){automationRules.add(r);publishEvent(new Event(EventType.AUTOMATION_RULE_CREATED,r.getRuleId(),Map.of("name",r.getName())));return r;} // REMOVED
+    // public boolean removeAutomationRule(String ruleId, User performingUser) { /* ... */ } // REMOVED
+    public Device getDeviceById(String id){return devices.get(id);} public User getUserById(String id){return users.get(id);} public Room getRoomById(String id){return rooms.get(id);} public Home getHomeById(String id){ return homes.get(id); }
+    public List<Device> getDevicesInRoom(String rId){return devices.values().stream().filter(d->d.getRoomId().equals(rId)).collect(Collectors.toList());}
+    public Map<String,Device> getAllDevices(){return new HashMap<>(devices);} public List<Home> getAllHomes(){return new ArrayList<>(homes.values());} public List<Room> getAllRooms(){return new ArrayList<>(rooms.values());}public List<User> getAllUsers(){return new ArrayList<>(users.values());}
+    // public List<AutomationRule> getAllAutomationRules(){return new ArrayList<>(automationRules);} // REMOVED
+    public void controlDeviceBasic(String uId,String dId,String cmd){User u=users.get(uId);Device d=devices.get(dId);if(u==null||d==null){System.out.println("! User or Device not found."); return;}if(u.getRole()==UserRole.GUEST && !(d instanceof LightDevice)){System.out.println("! Guest denied for "+d.getName());return;}System.out.println("CMD:"+u.getUsername()+"->"+d.getName()+":"+cmd);try{if("turnon".equalsIgnoreCase(cmd))d.turnOn();else if("turnoff".equalsIgnoreCase(cmd))d.turnOff();else System.out.println("! Basic control only supports turnOn/turnOff. Current cmd:"+cmd);publishEvent(new Event(EventType.USER_COMMAND,uId,Map.of("deviceId",dId,"command",cmd,"username",u.getUsername())));}catch(Exception e){System.out.println("! CtrlErr:"+dId+":"+e.getMessage());publishEvent(new Event(EventType.SYSTEM_ALERT,dId,Map.of("error","CtrlFail:"+e.getMessage(),"deviceName",d.getName())));}}
+    public void publishEvent(Event e){System.out.println("EVENT:"+e);eventLog.add(e);
+        // for(AutomationRule r:automationRules)r.checkAndExecute(e,this); // REMOVED Automation rule check
+        users.values().forEach(usr->{if(usr.getPreferences().wantsNotificationFor(e.getType())){String msg=null;Object deviceNameObj = e.getData("deviceName"); String deviceName = deviceNameObj != null ? deviceNameObj.toString() : e.getSourceId(); if(e.getType()==EventType.MOTION_DETECTED&&"FRONT_DOOR_MOTION".equals(e.getSourceId()))msg="Motion:FrontDoor!";else if(e.getType()==EventType.SECURITY_ALARM)msg="ALARM!Src:"+deviceName;else if(e.getType()==EventType.SYSTEM_ALERT&&e.getData("error")!=null)msg="Alert:"+deviceName+":"+e.getData("error");if(msg!=null)sendNotification(usr.getUserId(),msg,e.getType());}});}
+    public void sendNotification(String uId,String msg,EventType trigEvt){User u=users.get(uId);if(u!=null){Notification n=new Notification(uId,msg,trigEvt);notificationLog.add(n);System.out.println("NOTIFY:"+u.getUsername()+":"+msg);}}
+    public List<Event>getEventLog(){return new ArrayList<>(eventLog);} public List<Notification>getNotificationLog(){return new ArrayList<>(notificationLog);}
+}
+
+// ----------- DEMO / MAIN APPLICATION (Interactive Console) -----------
+class SmartHomeApp {
+    private static SmartHomeSystem system = SmartHomeSystem.getInstance();
+    private static Scanner scanner = new Scanner(System.in);
+    private static User loggedInUser = null;
+
+    public static void main(String[] args) {
+        System.out.println("--- Smart Home System Console ---");
+        boolean running = true;
+        while (running) {
+            printMenu();
+            int choice = getIntInput("Your choice:");
+            if (loggedInUser == null && choice > 2 && choice != 0) { System.out.println("! Please login first."); continue; }
+            if (loggedInUser != null && loggedInUser.getRole() != UserRole.ADMIN && choice >=100 && choice < 200) { System.out.println("! Admin access required."); continue; }
+            switch (choice) {
+                case 1: handleRegisterUser(); break;
+                case 2: handleLogin(); break;
+                case 3: if(loggedInUser!=null) handleViewMyHomesAndRooms(); break;
+                case 4: if(loggedInUser!=null) handleViewDevicesInRoom(); break;
+                case 5: if(loggedInUser!=null) handleControlDeviceOnOff(); break;
+                case 6: if(loggedInUser!=null) handleViewEventLog(); break;
+                case 7: if(loggedInUser!=null) handleChangeNotificationPrefs(); break;
+                case 100: if(loggedInUser!=null && loggedInUser.getRole()==UserRole.ADMIN) handleRegisterUser(); break;
+                case 101: if(loggedInUser!=null && loggedInUser.getRole()==UserRole.ADMIN) handleAddHome(); break;
+                case 102: if(loggedInUser!=null && loggedInUser.getRole()==UserRole.ADMIN) handleAddRoom(); break;
+                case 103: if(loggedInUser!=null && loggedInUser.getRole()==UserRole.ADMIN) handleAddDevice(); break;
+                // case 104: // Add Automation Rule - REMOVED
+                // case 105: // Delete Automation Rule - REMOVED
+                case 105: if(loggedInUser!=null && loggedInUser.getRole()==UserRole.ADMIN) handleViewAllUsers(); break; // Renumbered
+                case 106: if(loggedInUser!=null && loggedInUser.getRole()==UserRole.ADMIN) handleControlDeviceStatus(); break; // Renumbered
+                case 99: handleLogout(); break;
+                case 0: running = false; break;
+                default: System.out.println("! Invalid choice.");
+            }
+            if (running && choice != 0) { System.out.println("\nPress Enter to continue..."); scanner.nextLine(); }
+        }
+        System.out.println("Exiting Smart Home System."); scanner.close();
+    }
+
+    private static void printMenu() {
+        System.out.println("\n========= SMART HOME MENU =========");
+        if (loggedInUser != null) {
+            System.out.println("Logged in as: " + loggedInUser.getUsername() + " (" + loggedInUser.getRole() + ")");
+            System.out.println("--- User Actions ---");
+            System.out.println("3. View My Homes & Rooms        | 4. View Devices in a Room");
+            System.out.println("5. Control Device (On/Off)      | 6. View System Event Log");
+            System.out.println("7. Change Notification Prefs");
+            if (loggedInUser.getRole() == UserRole.ADMIN) {
+                System.out.println("--- Admin Actions ---");
+                System.out.println("100. Register New User (User/Guest)");
+                System.out.println("101. Add New Home               | 102. Add Room to Home");
+                System.out.println("105. View All Users             | 106. Control/Simulate Device Status");
+                System.out.println("103. Add Device to Room");
+            }
+            System.out.println("99. Logout");
+        } else {
+            System.out.println("Not logged in.");
+            System.out.println(system.getAllUsers().isEmpty() ? "1. Register First Admin User" : "1. Register New User (Guest Default)");
+            if (!system.getAllUsers().isEmpty()) System.out.println("2. Login");
+        }
+        System.out.println("0. Exit System");
+        System.out.println("=================================");
+    }
+
+    private static String getStringInput(String prompt) { System.out.print(prompt + " "); return scanner.nextLine().trim(); }
+    private static int getIntInput(String prompt) { while (true) { try { System.out.print(prompt + " "); return Integer.parseInt(scanner.nextLine().trim()); } catch (NumberFormatException e) { System.out.println("! Invalid integer."); } } }
+    private static double getDoubleInput(String prompt) { while (true) { try { System.out.print(prompt+" "); return Double.parseDouble(scanner.nextLine().trim()); } catch (NumberFormatException e) { System.out.println("! Invalid number."); } } }
+
+    private static void handleRegisterUser() { boolean isFirstAdmin = system.getAllUsers().isEmpty(); System.out.println(isFirstAdmin ? "\n--- Register First Admin User ---" : "\n--- Register New User ---"); String username = getStringInput("Username:"); String password = getStringInput("Password:"); String email = getStringInput("Email:"); UserRole role; if (isFirstAdmin) role = UserRole.ADMIN; else if (loggedInUser != null && loggedInUser.getRole() == UserRole.ADMIN) { String roleStr = getStringInput("Role (ADMIN, USER, GUEST):").toUpperCase(); try { role = UserRole.valueOf(roleStr); } catch (IllegalArgumentException e) { System.out.println("! Invalid role. Defaulting to GUEST."); role = UserRole.GUEST; } } else role = UserRole.GUEST; User newUser = system.registerUser(username, password, email, role); if (newUser != null) { System.out.println("User " + newUser.getUsername() + " registered successfully as " + newUser.getRole()); if (isFirstAdmin) loggedInUser = newUser; } }
+    private static void handleLogin() { System.out.println("\n--- User Login ---"); String username = getStringInput("Username:"); String password = getStringInput("Password:"); User user = system.loginUser(username, password); if (user != null) loggedInUser = user; else System.out.println("! Login failed."); }
+    private static void handleLogout() { if (loggedInUser != null) System.out.println("User " + loggedInUser.getUsername() + " logged out."); loggedInUser = null; }
+    private static void handleAddHome() { System.out.println("\n--- Add New Home ---"); String name = getStringInput("Home Name:"); String address = getStringInput("Home Address:"); Home newHome = system.addHome(name, address, loggedInUser.getUserId()); if (newHome != null) System.out.println("Home '" + newHome.getName() + "' added."); else System.out.println("! Failed to add home."); }
+    private static void handleAddRoom() { System.out.println("\n--- Add Room to Home ---"); List<Home> homes = system.getAllHomes().stream().filter(h -> h.getOwnerUserId().equals(loggedInUser.getUserId())).collect(Collectors.toList()); if (homes.isEmpty()) { System.out.println("! No homes found for you."); return; } System.out.println("Your Homes:"); homes.forEach(h -> System.out.println(h.getHomeId() + ": " + h.getName())); String homeId = getStringInput("Enter Home ID:"); if (system.getHomeById(homeId) == null || !system.getHomeById(homeId).getOwnerUserId().equals(loggedInUser.getUserId())) { System.out.println("! Invalid Home ID or not your home."); return; } String roomName = getStringInput("New Room Name:"); Room newRoom = system.addRoom(roomName, homeId); if (newRoom != null) System.out.println("Room '" + newRoom.getName() + "' added."); }
+    private static void handleAddDevice() { System.out.println("\n--- Add Device to Room ---"); List<Room> userRooms = new ArrayList<>(); system.getAllHomes().stream().filter(h -> h.getOwnerUserId().equals(loggedInUser.getUserId())).forEach(h -> h.getRoomIds().forEach(rId -> { Room r = system.getRoomById(rId); if(r!=null) userRooms.add(r);})); if (userRooms.isEmpty()) { System.out.println("! No rooms found in your homes."); return; } System.out.println("Your Rooms:"); userRooms.forEach(r -> System.out.println(r.getRoomId() + ": " + r.getName())); String roomId = getStringInput("Enter Room ID:"); if (userRooms.stream().noneMatch(r->r.getRoomId().equals(roomId))) { System.out.println("! Invalid Room ID."); return; } String deviceName = getStringInput("Device Name:"); System.out.println("Types: LIGHT, DIMMABLE_LIGHT, THERMOSTAT, SMART_LOCK, MOTION_SENSOR, CONTACT_SENSOR"); DeviceType type = null; while(type == null) try { type = DeviceType.valueOf(getStringInput("Device Type:").toUpperCase()); } catch (IllegalArgumentException e) { System.out.println("! Invalid type."); } String mfg = getStringInput("Manufacturer:"); String model = getStringInput("Model:"); Device newDevice = null; switch (type) { case LIGHT: newDevice = new LightDevice(deviceName, roomId, mfg, model); break; case DIMMABLE_LIGHT: newDevice = new DimmableLightDevice(deviceName, roomId, mfg, model); break; case THERMOSTAT: newDevice = new ThermostatDevice(deviceName, roomId, mfg, model); break; case SMART_LOCK: newDevice = new SmartLockDevice(deviceName, roomId, mfg, model); break; case MOTION_SENSOR: newDevice = new MotionSensorDevice(deviceName, roomId, mfg, model); break; default: System.out.println("! Type not fully supported."); return; } if (newDevice != null) system.addDevice(newDevice); }
+    private static void handleViewMyHomesAndRooms() { System.out.println("\n--- Your Homes and Rooms ---"); List<Home> myHomes = system.getAllHomes().stream().filter(h -> h.getOwnerUserId().equals(loggedInUser.getUserId())).collect(Collectors.toList()); if (myHomes.isEmpty()) { System.out.println("You have no homes."); return; } myHomes.forEach(home -> { System.out.println(home); home.getRoomIds().forEach(roomId -> { Room r = system.getRoomById(roomId); if(r!=null) System.out.println("  - " + r);}); }); }
+    private static void handleViewDevicesInRoom() { handleViewMyHomesAndRooms(); String roomId = getStringInput("Enter Room ID to view devices:"); Room room = system.getRoomById(roomId); if (room == null || system.getHomeById(room.getHomeId()) == null || !system.getHomeById(room.getHomeId()).getOwnerUserId().equals(loggedInUser.getUserId())) { System.out.println("! Invalid Room ID or room not in your homes."); return; } List<Device> devicesInRoom = system.getDevicesInRoom(roomId); if (devicesInRoom.isEmpty()) System.out.println("No devices in " + room.getName()); else { System.out.println("Devices in " + room.getName() + ":"); devicesInRoom.forEach(System.out::println); } }
+    private static void handleControlDeviceOnOff() { handleViewDevicesInRoom(); String deviceId = getStringInput("Enter Device ID to control (0 to cancel):"); if (deviceId.equals("0") || deviceId.isEmpty()) return; Device device = system.getDeviceById(deviceId); if (device == null) { System.out.println("! Device not found."); return; } Room deviceRoom = system.getRoomById(device.getRoomId()); Home deviceHome = deviceRoom != null ? system.getHomeById(deviceRoom.getHomeId()) : null; if (deviceHome == null || !deviceHome.getOwnerUserId().equals(loggedInUser.getUserId())) { System.out.println("! Device not in your homes."); return; } String command = getStringInput("Enter command (turnOn or turnOff):").toLowerCase(); if ("turnon".equals(command) || "turnoff".equals(command)) { system.controlDeviceBasic(loggedInUser.getUserId(), deviceId, command); } else { System.out.println("! Invalid command. Only 'turnOn' or 'turnOff' supported here."); } }
+    private static void handleViewEventLog() { System.out.println("\n--- Event Log (Last 20) ---"); List<Event> log = system.getEventLog(); int s = Math.max(0, log.size() - 20); if(log.isEmpty())System.out.println("Empty."); else log.subList(s,log.size()).forEach(System.out::println); }
+    private static void handleChangeNotificationPrefs() { System.out.println("\n--- Notification Preferences ---"); System.out.println("Types: MOTION_DETECTED, SECURITY_ALARM, SYSTEM_ALERT"); String typeStr = getStringInput("Event type for preference change:").toUpperCase(); EventType eventType; try {eventType = EventType.valueOf(typeStr);}catch(IllegalArgumentException e){System.out.println("!Invalid type.");return;} boolean cur = loggedInUser.getPreferences().wantsNotificationFor(eventType); System.out.println("Current for "+eventType+":"+(cur?"ENABLED":"DISABLED")); loggedInUser.getPreferences().setNotificationPreference(eventType, "yes".equalsIgnoreCase(getStringInput("Enable for "+eventType+"? (yes/no):"))); System.out.println("Pref for "+eventType+" now: "+(loggedInUser.getPreferences().wantsNotificationFor(eventType)?"ENABLED.":"DISABLED.")); }
+    private static void handleViewAllUsers() { System.out.println("\n--- All Users ---"); List<User> users = system.getAllUsers(); if(users.isEmpty())System.out.println("None."); else users.forEach(System.out::println); }
+    private static void handleControlDeviceStatus() {
+        System.out.println("\n--- Control/Simulate Device Status ---");
+        List<Device> allDevs = new ArrayList<>(system.getAllDevices().values()); if(allDevs.isEmpty()){System.out.println("No devices.");return;}
+        System.out.println("Devices:"); allDevs.forEach(System.out::println);
+        String targetDevId = getStringInput("Enter Device ID to control status for:"); Device device = system.getDeviceById(targetDevId); if(device == null) { System.out.println("! Device not found."); return; }
+        System.out.println("Current status of " + device.getName() + " is " + device.getCurrentStatus());
+        System.out.println("Available statuses: ON, OFF, LOCKED, UNLOCKED, ERROR, UNREACHABLE, DETECTING_MOTION, NO_MOTION_DETECTED, etc.");
+        String newStatusStr = getStringInput("Enter new status to set/simulate:").toUpperCase();
+        try {
+            DeviceStatus newStatus = DeviceStatus.valueOf(newStatusStr);
+            if (device instanceof MotionSensorDevice) {
+                if (newStatus == DeviceStatus.DETECTING_MOTION) ((MotionSensorDevice) device).triggerMotion(true);
+                else if (newStatus == DeviceStatus.NO_MOTION_DETECTED) ((MotionSensorDevice) device).triggerMotion(false);
+                else device.updateStatus(newStatus); // For other statuses like ERROR on a motion sensor
+            } else device.updateStatus(newStatus); // For non-motion sensors
+            System.out.println("Status for " + device.getName() + " (attempted to be) set/simulated to " + newStatus);
+        } catch (IllegalArgumentException e) { System.out.println("! Invalid status string entered."); }
+    }
+}

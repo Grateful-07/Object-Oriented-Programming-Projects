@@ -1,0 +1,778 @@
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Scanner;
+import java.util.UUID;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+
+// Enum for User Roles
+enum UserRole {
+    STUDENT, INSTRUCTOR
+}
+
+// --- User Classes ---
+abstract class User {
+    protected String userId;
+    protected String username;
+    protected String password; // In a real system, this would be hashed
+    protected String email;
+    protected UserRole role;
+
+    public User(String username, String password, String email, UserRole role) {
+        this.userId = UUID.randomUUID().toString();
+        this.username = username;
+        this.password = password;
+        this.email = email;
+        this.role = role;
+    }
+
+    public String getUserId() { return userId; }
+    public String getUsername() { return username; }
+    public UserRole getRole() { return role; }
+    public String getEmail() { return email; }
+
+
+    public boolean login(String passwordAttempt) {
+        return this.password.equals(passwordAttempt); // Simplified login
+    }
+
+    @Override
+    public String toString() {
+        return "User [ID=" + userId + ", Username=" + username + ", Email=" + email + ", Role=" + role + "]";
+    }
+}
+
+class Student extends User {
+    private List<Course> enrolledCourses;
+    private Map<String, Double> courseProgress; // CourseID to progress (0.0 to 1.0)
+    private Map<String, String> courseGrades;   // CourseID to Grade (e.g., "A", "B")
+
+    public Student(String username, String password, String email) {
+        super(username, password, email, UserRole.STUDENT);
+        this.enrolledCourses = new ArrayList<>();
+        this.courseProgress = new HashMap<>();
+        this.courseGrades = new HashMap<>();
+    }
+
+    public void enrollCourse(Course course) {
+        if (!enrolledCourses.contains(course)) {
+            enrolledCourses.add(course);
+            courseProgress.put(course.getCourseId(), 0.0);
+            System.out.println(username + " enrolled in course: " + course.getCourseName());
+        } else {
+            System.out.println(username + " is already enrolled in " + course.getCourseName());
+        }
+    }
+
+    public void trackProgress(Course course, double progress) {
+        if (enrolledCourses.contains(course)) {
+            courseProgress.put(course.getCourseId(), Math.min(1.0, Math.max(0.0, progress)));
+            System.out.println(username + "'s progress in " + course.getCourseName() + " is now " + String.format("%.0f%%", progress * 100));
+        }
+    }
+
+    public void receiveGrade(Course course, String grade) {
+        if (enrolledCourses.contains(course)) {
+            courseGrades.put(course.getCourseId(), grade);
+            System.out.println(username + " received grade " + grade + " for " + course.getCourseName());
+        }
+    }
+
+    public List<Course> getEnrolledCourses() { return enrolledCourses; }
+
+    public void viewEnrolledCourses() {
+        System.out.println("\n--- " + username + "'s Enrolled Courses ---");
+        if (enrolledCourses.isEmpty()) {
+            System.out.println("Not enrolled in any courses.");
+            return;
+        }
+        for (Course course : enrolledCourses) {
+            System.out.println("- " + course.getCourseName() +
+                    " (Progress: " + String.format("%.0f%%", courseProgress.getOrDefault(course.getCourseId(), 0.0) * 100) + ", " +
+                    "Grade: " + courseGrades.getOrDefault(course.getCourseId(), "N/A") + ")");
+        }
+    }
+}
+
+class Instructor extends User {
+    private List<Course> createdCourses;
+
+    public Instructor(String username, String password, String email) {
+        super(username, password, email, UserRole.INSTRUCTOR);
+        this.createdCourses = new ArrayList<>();
+    }
+    public Course createCourse(String courseName, String description) {
+        Course newCourse = new Course(courseName, description, this);
+        createdCourses.add(newCourse);
+        System.out.println("Instructor " + username + " created course: " + courseName);
+        return newCourse;
+    }
+
+    public void addContentToCourse(Course course, Content content) {
+        if (createdCourses.contains(course)) {
+            course.addContent(content);
+            System.out.println("Added content '" + content.getTitle() + "' to course: " + course.getCourseName());
+        } else {
+            System.out.println("Error: Instructor " + username + " does not own course " + course.getCourseName());
+        }
+    }
+
+    public List<Course> getCreatedCourses() { return createdCourses; }
+
+    public void gradeStudent(Student student, Course course, String grade) {
+        if (createdCourses.contains(course) && course.isStudentEnrolled(student)) {
+            student.receiveGrade(course, grade);
+            // System.out.println("Instructor " + username + " graded " + student.getUsername() + " for " + course.getCourseName());
+        } else {
+            System.out.println("Cannot grade: Either instructor doesn't own course or student not enrolled.");
+        }
+    }
+}
+
+// --- Content Classes ---
+abstract class Content {
+    protected String contentId;
+    protected String title;
+    protected String type;
+
+    public Content(String title, String type) {
+        this.contentId = UUID.randomUUID().toString();
+        this.title = title;
+        this.type = type;
+    }
+    public String getTitle() { return title; }
+    public String getType() { return type; }
+    public abstract void display();
+}
+
+class VideoContent extends Content {
+    private String videoUrl;
+    private int durationMinutes;
+
+    public VideoContent(String title, String videoUrl, int durationMinutes) {
+        super(title, "Video");
+        this.videoUrl = videoUrl;
+        this.durationMinutes = durationMinutes;
+    }
+    @Override
+    public void display() {
+        System.out.println("  [Video] Title: " + title + ", URL: " + videoUrl + ", Duration: " + durationMinutes + " mins");
+    }
+}
+
+class ReadingContent extends Content {
+    private String textContent;
+
+    public ReadingContent(String title, String textContent) {
+        super(title, "Reading");
+        this.textContent = textContent;
+    }
+    @Override
+    public void display() {
+        System.out.println("  [Reading] Title: " + title);
+        System.out.println("    Content: " + textContent.substring(0, Math.min(textContent.length(), 50)) + "...");
+    }
+}
+
+class QuizContent extends Content {
+    private List<String> questions;
+
+    public QuizContent(String title) {
+        super(title, "Quiz");
+        this.questions = new ArrayList<>();
+    }
+    public void addQuestion(String question) {
+        questions.add(question);
+    }
+    @Override
+    public void display() {
+        System.out.println("  [Quiz] Title: " + title + " (" + questions.size() + " questions)");
+    }
+    public List<String> getQuestions() { return questions; }
+}
+
+// --- Course and Interaction Classes ---
+class ForumPost {
+    String postId;
+    User author;
+    String message;
+    LocalDateTime timestamp;
+
+    public ForumPost(User author, String message) {
+        this.postId = UUID.randomUUID().toString();
+        this.author = author;
+        this.message = message;
+        this.timestamp = LocalDateTime.now();
+    }
+    public void display() {
+        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+        System.out.println("    [" + timestamp.format(formatter) + "] " + author.getUsername() + ": " + message);
+    }
+}
+
+class DiscussionForum {
+    private String forumId;
+    private List<ForumPost> posts;
+    public DiscussionForum() {
+        this.forumId = UUID.randomUUID().toString();
+        this.posts = new ArrayList<>();
+    }
+    public void addPost(User author, String message) {
+        posts.add(new ForumPost(author, message));
+    }
+    public void displayPosts() {
+        if (posts.isEmpty()) {
+            System.out.println("  No posts in this forum yet.");
+            return;
+        }
+        for (ForumPost post : posts) {
+            post.display();
+        }
+    }
+}
+
+class Course {
+    private String courseId;
+    private String courseName;
+    private String description;
+    private Instructor instructor;
+    private List<Student> enrolledStudents;
+    private List<Content> courseContent;
+    private DiscussionForum discussionForum;
+
+    public Course(String courseName, String description, Instructor instructor) {
+        this.courseId = UUID.randomUUID().toString();
+        this.courseName = courseName;
+        this.description = description;
+        this.instructor = instructor;
+        this.enrolledStudents = new ArrayList<>();
+        this.courseContent = new ArrayList<>();
+        this.discussionForum = new DiscussionForum();
+    }
+
+    public String getCourseId() { return courseId; }
+    public String getCourseName() { return courseName; }
+    public Instructor getInstructor() { return instructor; }
+    public DiscussionForum getDiscussionForum() { return discussionForum; }
+    public List<Student> getEnrolledStudents() { return enrolledStudents; }
+
+    public void addStudent(Student student) {
+        if (!enrolledStudents.contains(student)) {
+            enrolledStudents.add(student);
+        }
+    }
+
+    public void addContent(Content content) {
+        courseContent.add(content);
+    }
+
+    public boolean isStudentEnrolled(Student student) {
+        return enrolledStudents.contains(student);
+    }
+
+    public void displayCourseInfo() {
+        System.out.println("\n--- Course: " + courseName + " (ID: " + courseId.substring(0,6) + ") ---");
+        System.out.println("Description: " + description);
+        System.out.println("Instructor: " + instructor.getUsername());
+        System.out.println("Enrolled Students: " + enrolledStudents.size());
+        System.out.println("Content:");
+        if (courseContent.isEmpty()) {
+            System.out.println("  No content added yet.");
+        } else {
+            for (Content c : courseContent) {
+                c.display();
+            }
+        }
+        System.out.println("Discussion Forum:");
+        discussionForum.displayPosts();
+    }
+    public List<Content> getCourseContent() { return courseContent; }
+}
+
+// --- Main E-Learning Platform ---
+class ELearningPlatform {
+    private List<User> users;
+    private List<Course> courses;
+    private User loggedInUser;
+
+    public ELearningPlatform() {
+        this.users = new ArrayList<>();
+        this.courses = new ArrayList<>();
+        this.loggedInUser = null;
+    }
+
+    public User registerUser(String username, String password, String email, UserRole role) {
+        for (User u : users) {
+            if (u.getUsername().equalsIgnoreCase(username)) {
+                System.out.println("Username '" + username + "' already exists. Please choose another.");
+                return null;
+            }
+        }
+        User newUser = null;
+        if (role == UserRole.STUDENT) {
+            newUser = new Student(username, password, email);
+        } else if (role == UserRole.INSTRUCTOR) {
+            newUser = new Instructor(username, password, email);
+        }
+        if (newUser != null) {
+            users.add(newUser);
+            System.out.println(role + " " + username + " registered successfully.");
+        }
+        return newUser;
+    }
+
+    public boolean login(String username, String password) {
+        for (User user : users) {
+            if (user.getUsername().equalsIgnoreCase(username) && user.login(password)) {
+                loggedInUser = user;
+                System.out.println("Welcome " + username + "!");
+                return true;
+            }
+        }
+        System.out.println("Invalid username or password.");
+        loggedInUser = null;
+        return false;
+    }
+
+    public void logout() {
+        if (loggedInUser != null) {
+            System.out.println(loggedInUser.getUsername() + " logged out successfully.");
+            loggedInUser = null;
+        } else {
+            System.out.println("No user is currently logged in.");
+        }
+    }
+
+    public User getLoggedInUser() { return loggedInUser; }
+    public List<User> getAllUsers() { return users; } // For admin or listing students
+
+    public Course createCoursePlatform(String courseName, String description) {
+        if (loggedInUser != null && loggedInUser.getRole() == UserRole.INSTRUCTOR) {
+            Instructor instructor = (Instructor) loggedInUser;
+            Course newCourse = instructor.createCourse(courseName, description);
+            courses.add(newCourse);
+            return newCourse;
+        } else {
+            System.out.println("Only logged-in instructors can create courses.");
+            return null;
+        }
+    }
+
+    public void enrollStudentInCourse(Student student, Course course) {
+        if (student != null && course != null) {
+            student.enrollCourse(course);
+            course.addStudent(student); // Ensure course also knows about the student
+        } else {
+            System.out.println("Error: Invalid student or course for enrollment.");
+        }
+    }
+
+    public List<Course> getAllCourses() {
+        return courses;
+    }
+
+    public Course findCourseById(String id) {
+        for (Course c : courses) {
+            if (c.getCourseId().equalsIgnoreCase(id) || c.getCourseId().startsWith(id)) return c;
+        }
+        return null;
+    }
+
+    public User findUserByUsername(String username) {
+        for (User u : users) {
+            if (u.getUsername().equalsIgnoreCase(username)) return u;
+        }
+        return null;
+    }
+}
+
+// --- Main Application to Demonstrate --
+class ELearningSystemDemo {
+    private static ELearningPlatform platform = new ELearningPlatform();
+    private static Scanner scanner = new Scanner(System.in);
+
+    public static void main(String[] args) {
+        initializeDefaultData();
+        System.out.println("--- Welcome to the E-Learning System ---");
+
+        boolean running = true;
+        while (running) {
+            displayMainMenu();
+            int choice = getUserIntInput("Enter your choice: ");
+            scanner.nextLine(); // Consume newline
+
+            switch (choice) {
+                case 1:
+                    handleRegisterUser();
+                    break;
+                case 2:
+                    handleLogin();
+                    break;
+                case 3:
+                    handleViewAllCourses();
+                    break;
+                case 4:
+                    if (platform.getLoggedInUser() != null) platform.logout();
+                    else System.out.println("No user logged in.");
+                    break;
+                case 0:
+                    running = false;
+                    System.out.println("Exiting E-Learning System. Goodbye!");
+                    break;
+                default:
+                    System.out.println("Invalid choice. Please try again.");
+            }
+            if (platform.getLoggedInUser() != null && choice != 4 && choice != 0) { // If logged in and not logging out/exiting
+                if (platform.getLoggedInUser().getRole() == UserRole.INSTRUCTOR) {
+                    handleInstructorMenu((Instructor) platform.getLoggedInUser());
+                } else if (platform.getLoggedInUser().getRole() == UserRole.STUDENT) {
+                    handleStudentMenu((Student) platform.getLoggedInUser());
+                }
+            }
+        }
+        scanner.close();
+    }
+
+    private static void initializeDefaultData() {
+        Instructor instructorAlice = (Instructor) platform.registerUser("Alice", "pass", "alice@example.com", UserRole.INSTRUCTOR);
+        Student studentBob = (Student) platform.registerUser("Bob", "pass", "bob@example.com", UserRole.STUDENT);
+        platform.registerUser("Charlie", "pass", "charlie@example.com", UserRole.STUDENT);
+
+        if (instructorAlice != null) {
+            platform.login("Alice", "pass"); // Login Alice to create course
+            Course javaCourse = platform.createCoursePlatform("Java Programming", "Learn Java fundamentals.");
+            if (javaCourse != null) {
+                instructorAlice.addContentToCourse(javaCourse, new ReadingContent("Intro to Java", "Java is powerful..."));
+                instructorAlice.addContentToCourse(javaCourse, new VideoContent("Setup JDK", "url.com/jdk", 10));
+                if (studentBob != null) platform.enrollStudentInCourse(studentBob, javaCourse);
+            }
+            Course pythonCourse = platform.createCoursePlatform("Python Basics", "Learn Python for beginners.");
+            if (pythonCourse != null) {
+                instructorAlice.addContentToCourse(pythonCourse, new ReadingContent("Intro to Python", "Python is easy..."));
+            }
+            platform.logout(); // Logout Alice after setup
+        }
+        System.out.println("\nDefault users and courses initialized.\nUsernames/Passwords: Alice/pass, Bob/pass, Charlie/pass");
+    }
+
+    private static void displayMainMenu() {
+        System.out.println("\n--- Main Menu ---");
+        if (platform.getLoggedInUser() == null) {
+            System.out.println("1. Register New User");
+            System.out.println("2. Login");
+            System.out.println("3. View All Courses");
+            System.out.println("0. Exit");
+        } else {
+            System.out.println("Logged in as: " + platform.getLoggedInUser().getUsername() + " (" + platform.getLoggedInUser().getRole() + ")");
+            System.out.println("--- You have role-specific actions below ---");
+            System.out.println("3. View All Courses (Refresh List)");
+            System.out.println("4. Logout");
+            System.out.println("0. Exit (Will logout first)");
+        }
+    }
+
+    private static void handleRegisterUser() {
+        System.out.print("Enter username: ");
+        String username = scanner.nextLine();
+        System.out.print("Enter password: ");
+        String password = scanner.nextLine();
+        System.out.print("Enter email: ");
+        String email = scanner.nextLine();
+        System.out.print("Register as (1. Student, 2. Instructor): ");
+        int roleChoice = getUserIntInput("");
+        UserRole role = (roleChoice == 2) ? UserRole.INSTRUCTOR : UserRole.STUDENT;
+        platform.registerUser(username, password, email, role);
+    }
+
+    private static void handleLogin() {
+        if (platform.getLoggedInUser() != null) {
+            System.out.println("Already logged in as " + platform.getLoggedInUser().getUsername() + ". Please logout first.");
+            return;
+        }
+        System.out.print("Enter username: ");
+        String username = scanner.nextLine();
+        System.out.print("Enter password: ");
+        String password = scanner.nextLine();
+        platform.login(username, password);
+    }
+
+    private static void handleViewAllCourses() {
+        List<Course> courses = platform.getAllCourses();
+        System.out.println("\n--- Available Courses ---");
+        if (courses.isEmpty()) {
+            System.out.println("No courses available at the moment.");
+            return;
+        }
+        for (int i = 0; i < courses.size(); i++) {
+            Course course = courses.get(i);
+            System.out.println((i + 1) + ". " + course.getCourseName() + " (Instructor: " + course.getInstructor().getUsername() + ") - ID: " + course.getCourseId().substring(0, 6));
+        }
+        System.out.print("Enter course number to view details (or 0 to go back): ");
+        int choice = getUserIntInput("");
+        if (choice > 0 && choice <= courses.size()) {
+            courses.get(choice - 1).displayCourseInfo();
+        }
+    }
+
+    private static void handleInstructorMenu(Instructor instructor) {
+        boolean instructorLoop = true;
+        while (instructorLoop) {
+            System.out.println("\n--- Instructor Menu (" + instructor.getUsername() + ") ---");
+            System.out.println("1. Create New Course");
+            System.out.println("2. Add Content to My Course");
+            System.out.println("3. View My Created Courses");
+            System.out.println("4. Grade Student in My Course");
+            System.out.println("5. Back to Main Menu (keeps you logged in)");
+            int choice = getUserIntInput("Enter choice: ");
+            scanner.nextLine();
+
+            switch (choice) {
+                case 1:
+                    platform.createCoursePlatform(getStringInput("Enter course name: "), getStringInput("Enter course description: "));
+                    break;
+                case 2:
+                    handleAddContentToCourse(instructor);
+                    break;
+                case 3:
+                    viewInstructorCourses(instructor);
+                    break;
+                case 4:
+                    handleGradeStudent(instructor);
+                    break;
+                case 5:
+                    instructorLoop = false;
+                    break;
+                default:
+                    System.out.println("Invalid choice.");
+            }
+        }
+    }
+
+    private static void viewInstructorCourses(Instructor instructor) {
+        List<Course> myCourses = instructor.getCreatedCourses();
+        if (myCourses.isEmpty()) {
+            System.out.println("You have not created any courses yet.");
+            return;
+        }
+        System.out.println("\n--- Your Created Courses ---");
+        for (int i = 0; i < myCourses.size(); i++) {
+            System.out.println((i + 1) + ". " + myCourses.get(i).getCourseName() + " (ID: " + myCourses.get(i).getCourseId().substring(0, 6) + ")");
+        }
+    }
+
+    private static void handleAddContentToCourse(Instructor instructor) {
+        List<Course> myCourses = instructor.getCreatedCourses();
+        if (myCourses.isEmpty()) {
+            System.out.println("You have no courses to add content to. Create a course first.");
+            return;
+        }
+        viewInstructorCourses(instructor);
+        System.out.print("Select course number to add content: ");
+        int courseIdx = getUserIntInput("") - 1;
+        scanner.nextLine();
+        if (courseIdx < 0 || courseIdx >= myCourses.size()) {
+            System.out.println("Invalid course selection.");
+            return;
+        }
+        Course selectedCourse = myCourses.get(courseIdx);
+
+        System.out.println("Select content type: 1. Reading, 2. Video, 3. Quiz");
+        int typeChoice = getUserIntInput("");
+        scanner.nextLine();
+        String title = getStringInput("Enter content title: ");
+        Content newContent = null;
+        if (typeChoice == 1) {
+            newContent = new ReadingContent(title, getStringInput("Enter reading text: "));
+        } else if (typeChoice == 2) {
+            newContent = new VideoContent(title, getStringInput("Enter video URL: "), getUserIntInput("Enter video duration (minutes): "));
+            scanner.nextLine();
+        } else if (typeChoice == 3) {
+            QuizContent quiz = new QuizContent(title);
+            System.out.println("Enter quiz questions (type 'done' when finished):");
+            String q;
+            while (!(q = getStringInput("Question: ")).equalsIgnoreCase("done")) {
+                quiz.addQuestion(q);
+            }
+            newContent = quiz;
+        } else {
+            System.out.println("Invalid content type.");
+            return;
+        }
+        if (newContent != null) instructor.addContentToCourse(selectedCourse, newContent);
+    }
+
+    private static void handleGradeStudent(Instructor instructor) {
+        List<Course> myCourses = instructor.getCreatedCourses();
+        if (myCourses.isEmpty()) {
+            System.out.println("You have no courses to grade students in.");
+            return;
+        }
+        viewInstructorCourses(instructor);
+        System.out.print("Select course number for grading: ");
+        int courseIdx = getUserIntInput("") - 1;
+        scanner.nextLine();
+        if (courseIdx < 0 || courseIdx >= myCourses.size()) {
+            System.out.println("Invalid course selection.");
+            return;
+        }
+        Course selectedCourse = myCourses.get(courseIdx);
+
+        List<Student> enrolledStudents = selectedCourse.getEnrolledStudents();
+        if (enrolledStudents.isEmpty()) {
+            System.out.println("No students enrolled in this course yet.");
+            return;
+        }
+        System.out.println("\n--- Enrolled Students in " + selectedCourse.getCourseName() + " ---");
+        for (int i = 0; i < enrolledStudents.size(); i++) {
+            System.out.println((i + 1) + ". " + enrolledStudents.get(i).getUsername());
+        }
+        System.out.print("Select student number to grade: ");
+        int studentIdx = getUserIntInput("") - 1;
+        scanner.nextLine();
+        if (studentIdx < 0 || studentIdx >= enrolledStudents.size()) {
+            System.out.println("Invalid student selection.");
+            return;
+        }
+        Student studentToGrade = enrolledStudents.get(studentIdx);
+        String grade = getStringInput("Enter grade for " + studentToGrade.getUsername() + " (e.g., A, B+, Pass): ");
+        instructor.gradeStudent(studentToGrade, selectedCourse, grade);
+    }
+
+
+    private static void handleStudentMenu(Student student) {
+        boolean studentLoop = true;
+        while (studentLoop) {
+            System.out.println("\n--- Student Menu (" + student.getUsername() + ") ---");
+            System.out.println("1. View All Available Courses");
+            System.out.println("2. Enroll in a Course");
+            System.out.println("3. View My Enrolled Courses & Progress");
+            System.out.println("4. Post to Course Discussion Forum");
+            System.out.println("5. Update My Progress in a Course");
+            System.out.println("6. Back to Main Menu (keeps you logged in)");
+            int choice = getUserIntInput("Enter choice: ");
+            scanner.nextLine();
+
+            switch (choice) {
+                case 1:
+                    handleViewAllCourses();
+                    break; // Re-uses the general view
+                case 2:
+                    handleEnrollStudent(student);
+                    break;
+                case 3:
+                    student.viewEnrolledCourses();
+                    break;
+                case 4:
+                    handlePostToForum(student);
+                    break;
+                case 5:
+                    handleUpdateProgress(student);
+                    break;
+                case 6:
+                    studentLoop = false;
+                    break;
+                default:
+                    System.out.println("Invalid choice.");
+            }
+        }
+    }
+
+    private static void handleEnrollStudent(Student student) {
+        List<Course> allCourses = platform.getAllCourses();
+        if (allCourses.isEmpty()) {
+            System.out.println("No courses available to enroll in.");
+            return;
+        }
+        System.out.println("\n--- Available Courses for Enrollment ---");
+        List<Course> availableForEnrollment = new ArrayList<>();
+        for (Course c : allCourses) {
+            if (!student.getEnrolledCourses().contains(c)) {
+                availableForEnrollment.add(c);
+            }
+        }
+        if (availableForEnrollment.isEmpty()) {
+            System.out.println("You are already enrolled in all available courses or no new courses.");
+            return;
+        }
+        for (int i = 0; i < availableForEnrollment.size(); i++) {
+            System.out.println((i + 1) + ". " + availableForEnrollment.get(i).getCourseName() + " (ID: " + availableForEnrollment.get(i).getCourseId().substring(0, 6) + ")");
+        }
+        System.out.print("Enter course number to enroll (or 0 to cancel): ");
+        int courseChoice = getUserIntInput("") - 1;
+        scanner.nextLine();
+        if (courseChoice >= 0 && courseChoice < availableForEnrollment.size()) {
+            platform.enrollStudentInCourse(student, availableForEnrollment.get(courseChoice));
+        } else if (courseChoice != -1) {
+            System.out.println("Invalid course selection.");
+        }
+    }
+
+    private static void handlePostToForum(Student student) {
+        List<Course> enrolledCourses = student.getEnrolledCourses();
+        if (enrolledCourses.isEmpty()) {
+            System.out.println("You are not enrolled in any courses to post.");
+            return;
+        }
+        System.out.println("\n--- Your Enrolled Courses ---");
+        for (int i = 0; i < enrolledCourses.size(); i++) {
+            System.out.println((i + 1) + ". " + enrolledCourses.get(i).getCourseName());
+        }
+        System.out.print("Select course number to post in its forum: ");
+        int courseIdx = getUserIntInput("") - 1;
+        scanner.nextLine();
+        if (courseIdx < 0 || courseIdx >= enrolledCourses.size()) {
+            System.out.println("Invalid selection.");
+            return;
+        }
+        Course selectedCourse = enrolledCourses.get(courseIdx);
+        String message = getStringInput("Enter your forum post message: ");
+        selectedCourse.getDiscussionForum().addPost(student, message);
+        System.out.println("Message posted to " + selectedCourse.getCourseName() + " forum.");
+    }
+
+    private static void handleUpdateProgress(Student student) {
+        List<Course> enrolledCourses = student.getEnrolledCourses();
+        if (enrolledCourses.isEmpty()) {
+            System.out.println("You are not enrolled in any courses to update progress.");
+            return;
+        }
+        student.viewEnrolledCourses(); // Show current progress
+        System.out.print("Select course number (from above list) to update progress: ");
+        int courseIdx = getUserIntInput("") - 1;
+        scanner.nextLine();
+        if (courseIdx < 0 || courseIdx >= enrolledCourses.size()) {
+            System.out.println("Invalid selection.");
+            return;
+        }
+        Course selectedCourse = enrolledCourses.get(courseIdx);
+        System.out.print("Enter new progress percentage (0-100) for " + selectedCourse.getCourseName() + ": ");
+        double progressPercent = getUserDoubleInput("");
+        scanner.nextLine();
+        student.trackProgress(selectedCourse, progressPercent / 100.0);
+    }
+
+    private static int getUserIntInput(String prompt) {
+        System.out.print(prompt);
+        while (!scanner.hasNextInt()) {
+            System.out.print("Invalid input. Please enter a number: ");
+            scanner.next();
+        }
+        return scanner.nextInt();
+    }
+
+    private static double getUserDoubleInput(String prompt) {
+        System.out.print(prompt);
+        while (!scanner.hasNextDouble()) {
+            System.out.print("Invalid input. Please enter a number (e.g., 75.5): ");
+            scanner.next();
+        }
+        return scanner.nextDouble();
+    }
+
+    private static String getStringInput(String prompt) {
+        System.out.print(prompt);
+        return scanner.nextLine();
+    }
+}
